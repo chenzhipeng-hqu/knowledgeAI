@@ -1,7 +1,8 @@
 # backend/services/embedder.py
 import os
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+os.environ["HF_DATASETS_OFFLINE"] = "1"
 
 from sentence_transformers import SentenceTransformer
 from typing import List
@@ -13,15 +14,17 @@ _MODEL_CACHE_DIR = "data/models"
 
 class Embedder:
     _instance = None
+    _model = None
 
     def __new__(cls):
         if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._model = SentenceTransformer(
+            instance = super().__new__(cls)
+            instance._model = SentenceTransformer(
                 MODEL_NAME,
                 cache_folder=_MODEL_CACHE_DIR,
                 local_files_only=True,
             )
+            cls._instance = instance
         return cls._instance
 
     def embed(self, text: str) -> List[float]:
