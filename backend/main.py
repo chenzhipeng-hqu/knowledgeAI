@@ -1,13 +1,18 @@
 # backend/main.py
+import webbrowser
+import threading
+import uvicorn
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from backend.database import Database
+
 from backend.config import Settings
+from backend.database import Database
 from backend.services.embedder import Embedder
 from backend.services.vectorstore import VectorStore
 from backend.services.ingest import IngestService
 from backend.services.llm import LLMService
+from backend.services.file_watcher import FileWatcher
 from backend.routers.folders import make_folders_router
 from backend.routers.tags import make_tags_router
 from backend.routers.knowledge import make_knowledge_router
@@ -15,14 +20,30 @@ from backend.routers.search import make_search_router
 from backend.routers.chat import make_chat_router
 
 
-def create_app(db_path: str = "data/knowledge.db") -> FastAPI:
+def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.ini") -> FastAPI:
     app = FastAPI(title="KnowledgeAI")
-    settings = Settings()
+    settings = Settings(config_path)
     db = Database(db_path)
     embedder = Embedder()
     vectorstore = VectorStore(db)
     llm = LLMService(settings)
     ingest = IngestService(db=db, embedder=embedder, vectorstore=vectorstore, settings=settings, llm_service=llm)
+
+    # Check vision support at startup
+    llm.check_vision_support()
+
+    # File watcher
+    if settings.watcher_mode == "auto":
+        watcher = FileWatcher(ingest)
+        app.state.watcher = watcher
+
+        @app.on_event("startup")
+        def start_watcher():
+            app.state.watcher.start()
+
+        @app.on_event("shutdown")
+        def stop_watcher():
+            app.state.watcher.stop()
 
     app.include_router(make_folders_router(db))
     app.include_router(make_tags_router(db))
@@ -38,3 +59,13 @@ def create_app(db_path: str = "data/knowledge.db") -> FastAPI:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    def open_browser():
+        import time
+        time.sleep(1.5)
+        webbrowser.open("http://localhost:8000")
+
+    threading.Thread(target=open_browser, daemon=True).start()
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=False)
