@@ -1,0 +1,38 @@
+# tests/test_routers_folders.py
+import pytest
+import tempfile
+import os
+from fastapi.testclient import TestClient
+from backend.main import create_app
+
+
+@pytest.fixture
+def client():
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
+        db_path = f.name
+    app = create_app(db_path=db_path)
+    with TestClient(app) as c:
+        yield c
+    os.unlink(db_path)
+
+
+def test_create_folder(client):
+    res = client.post("/api/folders", json={"name": "读书笔记"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["name"] == "读书笔记"
+    assert "id" in data
+
+
+def test_list_folders(client):
+    client.post("/api/folders", json={"name": "技术"})
+    res = client.get("/api/folders")
+    assert res.status_code == 200
+    assert isinstance(res.json(), list)
+
+
+def test_delete_folder(client):
+    res = client.post("/api/folders", json={"name": "临时"})
+    folder_id = res.json()["id"]
+    res = client.delete(f"/api/folders/{folder_id}")
+    assert res.status_code == 200
