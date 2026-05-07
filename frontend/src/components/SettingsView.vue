@@ -180,7 +180,7 @@ async function testLLM() {
 </script>
 
 <style scoped>
-.settings-view { max-width: 600px; }
+.settings-view { max-width: 780px; }
 .settings-view h2 { margin-bottom: 8px; }
 .desc { font-size: 13px; color: #888; margin-bottom: 24px; }
 .desc code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; }
