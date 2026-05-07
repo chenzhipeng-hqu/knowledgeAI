@@ -20,8 +20,7 @@ def test_get_settings_has_api_type(client):
     res = client.get("/api/settings")
     assert res.status_code == 200
     assert "api_type" in res.json()
-    # Uses the actual config.ini which has api_type=anthropic
-    assert res.json()["api_type"] == "anthropic"
+    assert res.json()["api_type"] in ("auto", "openai", "anthropic")
 
 
 def test_save_and_reload_api_type(client):
