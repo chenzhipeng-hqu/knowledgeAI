@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { width: 360px; font-family: system-ui, sans-serif; background: #f9f9f9; color: #222; }
+    .header { background: #fff; border-bottom: 1px solid #e5e5e5; padding: 12px 16px; font-size: 15px; font-weight: 600; }
+    .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+    label { font-size: 12px; color: #888; display: block; margin-bottom: 3px; }
+    input[type="text"] {
+      width: 100%; padding: 7px 10px; border: 1px solid #ddd;
+      border-radius: 6px; font-size: 13px; font-family: inherit;
+    }
+    .preview {
+      width: 100%; padding: 7px 10px; background: #f3f4f6; border: 1px solid #e5e5e5;
+      border-radius: 6px; font-size: 12px; color: #555; line-height: 1.5;
+      max-height: 90px; overflow: hidden; white-space: pre-wrap;
+    }
+    select {
+      width: 100%; padding: 7px 10px; border: 1px solid #ddd;
+      border-radius: 6px; font-size: 13px; background: #fff;
+    }
+    .save-btn {
+      width: 100%; padding: 9px; background: #3b82f6; color: #fff;
+      border: none; border-radius: 6px; cursor: pointer; font-size: 14px;
+    }
+    .save-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .save-btn:hover:not(:disabled) { background: #2563eb; }
+    .status { font-size: 12px; text-align: center; min-height: 18px; }
+    .status.ok { color: #16a34a; }
+    .status.err { color: #dc2626; }
+  </style>
+</head>
+<body>
+  <div class="header">🧠 KnowledgeAI</div>
+  <div class="body">
+    <div>
+      <label>标题</label>
+      <input type="text" id="title" placeholder="网页标题" />
+    </div>
+    <div>
+      <label>内容预览</label>
+      <div class="preview" id="preview">加载中…</div>
+    </div>
+    <div>
+      <label>保存到分类</label>
+      <select id="folder">
+        <option value="">不分类</option>
+      </select>
+    </div>
+    <button class="save-btn" id="saveBtn" disabled>保存到知识库</button>
+    <div class="status" id="status"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
