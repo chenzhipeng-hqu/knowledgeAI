@@ -95,3 +95,23 @@ def test_llm_test_error_truncated(client):
     data = res.json()
     assert data["ok"] is False
     assert len(data["error"]) <= 200
+
+
+def test_llm_test_unknown_mode(client):
+    payload = {**PAYLOAD, "llm_mode": "unknown"}
+    res = client.post("/api/llm/test", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is False
+    assert "unknown llm_mode" in data["error"]
+
+
+def test_llm_test_api_key_redacted_in_error(client):
+    payload = {**PAYLOAD, "llm_mode": "api", "api_key": "secret-key-12345"}
+    with patch("backend.routers.llm.OpenAI", side_effect=Exception("Auth failed with secret-key-12345")):
+        res = client.post("/api/llm/test", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is False
+    assert "secret-key-12345" not in data["error"]
+    assert "[REDACTED]" in data["error"]
