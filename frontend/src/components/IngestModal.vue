@@ -15,6 +15,7 @@
       <div v-if="tab === 'paste'" class="tab-content">
         <input v-model="form.title" placeholder="标题" />
         <textarea v-model="form.content" placeholder="粘贴文字内容…" rows="6" />
+        <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
         <button class="submit" @click="submitPaste" :disabled="loading">
           {{ loading ? '保存中…' : '保存' }}
         </button>
@@ -30,6 +31,7 @@
         </div>
         <p v-if="browseError" class="browse-error">{{ browseError }}</p>
         <input v-model="form.title" placeholder="标题（可选）" />
+        <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
         <button class="submit" @click="submitFile" :disabled="loading">
           {{ loading ? '索引中…' : '添加' }}
         </button>
@@ -44,6 +46,7 @@
           </button>
         </div>
         <p v-if="browseError" class="browse-error">{{ browseError }}</p>
+        <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
         <button class="submit" @click="submitFolder" :disabled="loading">
           {{ loading ? '扫描中…' : '添加文件夹' }}
         </button>
@@ -69,17 +72,22 @@ const tabs = [
 const form = ref({ title: '', content: '', path: '' })
 const loading = ref(false)
 const result = ref('')
+const errorMsg = ref('')
 const browsing = ref(false)
 const browseError = ref('')
 
 async function submitPaste() {
   if (!form.value.title || !form.value.content) return
   loading.value = true
+  errorMsg.value = ''
   try {
     await api.ingestPaste(form.value.title, form.value.content)
     store.indexStatus = 'indexing'
+    await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 3000)
     emit('close')
+  } catch (e) {
+    errorMsg.value = e.response?.data?.detail || '添加失败，请检查后端日志'
   } finally {
     loading.value = false
   }
@@ -88,11 +96,15 @@ async function submitPaste() {
 async function submitFile() {
   if (!form.value.path) return
   loading.value = true
+  errorMsg.value = ''
   try {
     await api.ingestFilePath(form.value.path, form.value.title || null)
     store.indexStatus = 'indexing'
+    await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 3000)
     emit('close')
+  } catch (e) {
+    errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确或格式是否支持'
   } finally {
     loading.value = false
   }
@@ -102,11 +114,15 @@ async function submitFolder() {
   if (!form.value.path) return
   loading.value = true
   result.value = ''
+  errorMsg.value = ''
   try {
     const res = await api.ingestFolderPath(form.value.path)
     result.value = `已添加 ${res.data.count} 个文档`
     store.indexStatus = 'indexing'
+    await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 5000)
+  } catch (e) {
+    errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确'
   } finally {
     loading.value = false
   }
@@ -185,4 +201,5 @@ async function browseFolder() {
 .browse-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .browse-btn:hover:not(:disabled) { background: #e8e8e8; }
 .browse-error { font-size: 12px; color: #dc2626; }
+.error-msg { font-size: 12px; color: #dc2626; margin: 0; }
 </style>

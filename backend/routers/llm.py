@@ -1,5 +1,6 @@
 # backend/routers/llm.py
 import anthropic
+import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel
 from openai import OpenAI
@@ -70,16 +71,23 @@ def make_llm_router() -> APIRouter:
             elif req.llm_mode == "api":
                 resolved = _resolve_api_type(req)
                 if resolved == "anthropic":
-                    client = anthropic.Anthropic(
-                        base_url=req.api_base_url,
-                        api_key=req.api_key,
+                    r = httpx.post(
+                        f"{req.api_base_url.rstrip('/')}/v1/messages",
+                        headers={
+                            "x-api-key": req.api_key,
+                            "anthropic-version": "2023-06-01",
+                            "content-type": "application/json",
+                        },
+                        json={
+                            "model": req.api_model,
+                            "max_tokens": 10,
+                            "messages": [{"role": "user", "content": "reply ok"}],
+                        },
+                        timeout=15,
                     )
-                    response = client.messages.create(
-                        model=req.api_model,
-                        messages=[{"role": "user", "content": "reply ok"}],
-                        max_tokens=5,
-                    )
-                    reply = response.content[0].text.strip()
+                    r.raise_for_status()
+                    data = r.json()
+                    reply = data["content"][0]["text"].strip()
                 else:
                     client = OpenAI(
                         base_url=req.api_base_url,
