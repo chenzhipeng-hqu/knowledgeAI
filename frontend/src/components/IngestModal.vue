@@ -1,0 +1,129 @@
+<!-- frontend/src/components/IngestModal.vue -->
+<template>
+  <div class="modal-overlay" @click.self="$emit('close')">
+    <div class="modal">
+      <h3>添加到知识库</h3>
+
+      <div class="tabs">
+        <button v-for="t in tabs" :key="t.id"
+          :class="{ active: tab === t.id }" @click="tab = t.id">
+          {{ t.label }}
+        </button>
+      </div>
+
+      <!-- 粘贴文字 -->
+      <div v-if="tab === 'paste'" class="tab-content">
+        <input v-model="form.title" placeholder="标题" />
+        <textarea v-model="form.content" placeholder="粘贴文字内容…" rows="6" />
+        <button class="submit" @click="submitPaste" :disabled="loading">
+          {{ loading ? '保存中…' : '保存' }}
+        </button>
+      </div>
+
+      <!-- 本地文件路径 -->
+      <div v-if="tab === 'file'" class="tab-content">
+        <input v-model="form.path" placeholder="文件绝对路径，如 /home/user/doc.pdf" />
+        <input v-model="form.title" placeholder="标题（可选）" />
+        <button class="submit" @click="submitFile" :disabled="loading">
+          {{ loading ? '索引中…' : '添加' }}
+        </button>
+      </div>
+
+      <!-- 本地文件夹路径 -->
+      <div v-if="tab === 'folder'" class="tab-content">
+        <input v-model="form.path" placeholder="文件夹绝对路径，如 /home/user/notes/" />
+        <button class="submit" @click="submitFolder" :disabled="loading">
+          {{ loading ? '扫描中…' : '添加文件夹' }}
+        </button>
+        <p v-if="result" class="result">{{ result }}</p>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { api } from '../api'
+import { useStore } from '../store'
+
+const emit = defineEmits(['close'])
+const store = useStore()
+const tab = ref('paste')
+const tabs = [
+  { id: 'paste', label: '粘贴文字' },
+  { id: 'file', label: '本地文件' },
+  { id: 'folder', label: '文件夹' },
+]
+const form = ref({ title: '', content: '', path: '' })
+const loading = ref(false)
+const result = ref('')
+
+async function submitPaste() {
+  if (!form.value.title || !form.value.content) return
+  loading.value = true
+  try {
+    await api.ingestPaste(form.value.title, form.value.content)
+    store.indexStatus = 'indexing'
+    setTimeout(() => { store.indexStatus = 'synced' }, 3000)
+    emit('close')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submitFile() {
+  if (!form.value.path) return
+  loading.value = true
+  try {
+    await api.ingestFilePath(form.value.path, form.value.title || null)
+    store.indexStatus = 'indexing'
+    setTimeout(() => { store.indexStatus = 'synced' }, 3000)
+    emit('close')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submitFolder() {
+  if (!form.value.path) return
+  loading.value = true
+  result.value = ''
+  try {
+    const res = await api.ingestFolderPath(form.value.path)
+    result.value = `已添加 ${res.data.count} 个文档`
+    store.indexStatus = 'indexing'
+    setTimeout(() => { store.indexStatus = 'synced' }, 5000)
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<style scoped>
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+  display: flex; align-items: center; justify-content: center; z-index: 100;
+}
+.modal {
+  background: #fff; border-radius: 12px; padding: 24px;
+  width: 480px; max-width: 90vw;
+}
+.modal h3 { margin-bottom: 16px; font-size: 16px; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs button {
+  padding: 6px 14px; border: 1px solid #ddd; border-radius: 20px;
+  cursor: pointer; background: #f5f5f5; font-size: 13px;
+}
+.tabs button.active { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+.tab-content { display: flex; flex-direction: column; gap: 10px; }
+.tab-content input, .tab-content textarea {
+  padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px;
+  font-size: 14px; font-family: inherit;
+}
+.submit {
+  padding: 8px 16px; background: #3b82f6; color: #fff;
+  border: none; border-radius: 6px; cursor: pointer; font-size: 14px;
+}
+.submit:disabled { opacity: 0.6; cursor: not-allowed; }
+.result { font-size: 13px; color: #16a34a; }
+</style>
