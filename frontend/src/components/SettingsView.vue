@@ -48,6 +48,14 @@
           <input v-model="cfg.api_model" />
         </div>
       </template>
+      <div class="test-area">
+        <button class="test-btn" @click="testLLM" :disabled="testing">
+          {{ testing ? '测试中…' : '🔌 测试连接' }}
+        </button>
+        <span v-if="testResult" :class="testResult.ok ? 'test-ok' : 'test-err'">
+          {{ testResult.ok ? `✅ 模型回复：${testResult.reply}` : `❌ 连接失败：${testResult.error}` }}
+        </span>
+      </div>
     </section>
 
     <section>
@@ -101,7 +109,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import axios from 'axios'
 
 const saved = ref(false)
@@ -123,6 +131,11 @@ const cfg = ref({
   vision_timeout: 10,
 })
 
+const testing = ref(false)
+const testResult = ref(null)
+
+watch(() => cfg.value.llm_mode, () => { testResult.value = null })
+
 onMounted(async () => {
   try {
     const res = await axios.get('/api/settings')
@@ -137,6 +150,20 @@ async function saveConfig() {
     setTimeout(() => { saved.value = false }, 4000)
   } catch (_) {
     alert('保存失败，请检查后端是否运行')
+  }
+}
+
+async function testLLM() {
+  testing.value = true
+  testResult.value = null
+  try {
+    const res = await axios.post('/api/llm/test', cfg.value)
+    testResult.value = res.data
+  } catch (e) {
+    testResult.value = { ok: false, error: '请求失败，请检查后端是否运行' }
+  } finally {
+    testing.value = false
+    setTimeout(() => { testResult.value = null }, 5000)
   }
 }
 </script>
@@ -160,4 +187,13 @@ section h3 { font-size: 14px; margin-bottom: 14px; color: #444; }
 }
 .save-btn:hover { background: #2563eb; }
 .saved-msg { margin-top: 10px; font-size: 13px; color: #16a34a; }
+.test-area { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.test-btn {
+  padding: 6px 14px; background: #f5f5f5; border: 1px solid #ddd;
+  border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.test-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.test-btn:hover:not(:disabled) { background: #e8e8e8; }
+.test-ok { font-size: 13px; color: #16a34a; }
+.test-err { font-size: 13px; color: #dc2626; }
 </style>
