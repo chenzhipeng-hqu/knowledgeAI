@@ -4,6 +4,7 @@ import threading
 import uvicorn
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 
 from backend.config import Settings
@@ -23,6 +24,14 @@ from backend.routers.settings import make_settings_router
 
 def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.ini") -> FastAPI:
     app = FastAPI(title="KnowledgeAI")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost", "http://localhost:8000", "http://127.0.0.1:8000"],
+        allow_origin_regex=r"chrome-extension://.*",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     settings = Settings(config_path)
     db = Database(db_path)
     embedder = Embedder()
