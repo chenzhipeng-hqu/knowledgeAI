@@ -1,11 +1,19 @@
 # backend/services/ingest.py
 import uuid
 import hashlib
+from pathlib import Path
 from typing import List, Optional
 from backend.database import Database
 from backend.services.embedder import Embedder
 from backend.services.vectorstore import VectorStore
 from backend.config import Settings
+from backend.services.parsers import parse_file
+
+SUPPORTED_EXTENSIONS = {
+    ".txt", ".md", ".pdf", ".docx", ".doc",
+    ".xlsx", ".xls", ".csv", ".html", ".htm",
+    ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff"
+}
 
 
 class IngestService:
@@ -31,32 +39,36 @@ class IngestService:
             pass
         return doc_id
 
-    def _index_text(self, doc_id: str, content: str, chunk_size: int = 500):
-        chunks = self._split_text(content, chunk_size)
+    def _index_text(self, doc_id: str, content: str):
+        chunks = self._split_text(content, self.settings.chunk_size, self.settings.chunk_overlap)
         embeddings = self.embedder.embed_batch(chunks)
         for chunk, embedding in zip(chunks, embeddings):
             chunk_id = str(uuid.uuid4())
             self.vectorstore.add_chunk(chunk_id, doc_id, chunk, embedding)
 
-    def _split_text(self, text: str, chunk_size: int = 500) -> List[str]:
+    def _split_text(self, text: str, chunk_size: int = 512, chunk_overlap: int = 64) -> List[str]:
+        words = text.split()
+        if not words:
+            return [text] if text else []
         chunks = []
         start = 0
-        while start < len(text):
+        while start < len(words):
             end = start + chunk_size
-            chunks.append(text[start:end])
-            start = end
+            chunk = " ".join(words[start:end])
+            chunks.append(chunk)
+            start = end - chunk_overlap
+            if start >= len(words):
+                break
         return chunks if chunks else [text]
 
     def ingest_file(self, path: str, title: Optional[str] = None) -> Optional[str]:
-        import os
-        if not os.path.exists(path):
+        p = Path(path)
+        if not p.exists():
             return None
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                content = f.read()
-        except Exception:
+        content = parse_file(path, self.llm_service)
+        if not content.strip():
             return None
-        doc_title = title or os.path.basename(path)
+        doc_title = title or p.name
         doc_id = str(uuid.uuid4())
         file_hash = hashlib.md5(content.encode()).hexdigest()
         with self.db.connect() as conn:
@@ -71,14 +83,13 @@ class IngestService:
         return doc_id
 
     def ingest_folder(self, path: str) -> List[str]:
-        import os
+        folder = Path(path)
+        if not folder.is_dir():
+            return []
         doc_ids = []
-        if not os.path.isdir(path):
-            return doc_ids
-        for fname in os.listdir(path):
-            fpath = os.path.join(path, fname)
-            if os.path.isfile(fpath):
-                doc_id = self.ingest_file(fpath)
+        for fpath in folder.rglob("*"):
+            if fpath.is_file() and fpath.suffix.lower() in SUPPORTED_EXTENSIONS:
+                doc_id = self.ingest_file(str(fpath))
                 if doc_id:
                     doc_ids.append(doc_id)
         return doc_ids
