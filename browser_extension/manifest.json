@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "KnowledgeAI",
+  "version": "1.0.0",
+  "description": "将当前网页保存到本地知识库",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://localhost:8000/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "保存到知识库"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["lib/Readability.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
