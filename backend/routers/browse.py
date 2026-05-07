@@ -2,7 +2,7 @@
 import asyncio
 from fastapi import APIRouter, HTTPException
 
-router = APIRouter(prefix="/browse", tags=["browse"])
+router = APIRouter(prefix="/api/browse", tags=["browse"])
 
 SUPPORTED_FILETYPES = [
     (
