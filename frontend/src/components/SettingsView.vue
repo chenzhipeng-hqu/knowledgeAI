@@ -40,6 +40,14 @@
           <input v-model="cfg.api_base_url" />
         </div>
         <div class="field">
+          <label>API 类型</label>
+          <select v-model="cfg.api_type">
+            <option value="auto">自动检测</option>
+            <option value="openai">OpenAI 兼容</option>
+            <option value="anthropic">Anthropic</option>
+          </select>
+        </div>
+        <div class="field">
           <label>API Key</label>
           <input type="password" v-model="cfg.api_key" />
         </div>
@@ -53,7 +61,9 @@
           {{ testing ? '测试中…' : '🔌 测试连接' }}
         </button>
         <span v-if="testResult" :class="testResult.ok ? 'test-ok' : 'test-err'">
-          {{ testResult.ok ? `✅ 模型回复：${testResult.reply}` : `❌ 连接失败：${testResult.error}` }}
+          {{ testResult.ok
+            ? `✅ 模型回复：${testResult.reply}${testResult.detected_type ? ` (检测为 ${testResult.detected_type})` : ''}`
+            : `❌ 连接失败：${testResult.error}` }}
         </span>
       </div>
     </section>
@@ -122,6 +132,7 @@ const cfg = ref({
   api_base_url: 'https://api.anthropic.com',
   api_key: '',
   api_model: 'claude-sonnet-4-6',
+  api_type: 'auto',
   chunk_size: 512,
   chunk_overlap: 64,
   top_k: 5,
