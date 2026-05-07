@@ -22,7 +22,13 @@
 
       <!-- 本地文件路径 -->
       <div v-if="tab === 'file'" class="tab-content">
-        <input v-model="form.path" placeholder="文件绝对路径，如 /home/user/doc.pdf" />
+        <div class="path-row">
+          <input v-model="form.path" placeholder="文件绝对路径，如 /home/user/doc.pdf" />
+          <button class="browse-btn" @click="browseFile" :disabled="browsing">
+            {{ browsing ? '选择中…' : '📂 浏览…' }}
+          </button>
+        </div>
+        <p v-if="browseError" class="browse-error">{{ browseError }}</p>
         <input v-model="form.title" placeholder="标题（可选）" />
         <button class="submit" @click="submitFile" :disabled="loading">
           {{ loading ? '索引中…' : '添加' }}
@@ -31,7 +37,13 @@
 
       <!-- 本地文件夹路径 -->
       <div v-if="tab === 'folder'" class="tab-content">
-        <input v-model="form.path" placeholder="文件夹绝对路径，如 /home/user/notes/" />
+        <div class="path-row">
+          <input v-model="form.path" placeholder="文件夹绝对路径，如 /home/user/notes/" />
+          <button class="browse-btn" @click="browseFolder" :disabled="browsing">
+            {{ browsing ? '选择中…' : '📂 浏览…' }}
+          </button>
+        </div>
+        <p v-if="browseError" class="browse-error">{{ browseError }}</p>
         <button class="submit" @click="submitFolder" :disabled="loading">
           {{ loading ? '扫描中…' : '添加文件夹' }}
         </button>
@@ -57,6 +69,8 @@ const tabs = [
 const form = ref({ title: '', content: '', path: '' })
 const loading = ref(false)
 const result = ref('')
+const browsing = ref(false)
+const browseError = ref('')
 
 async function submitPaste() {
   if (!form.value.title || !form.value.content) return
@@ -97,6 +111,38 @@ async function submitFolder() {
     loading.value = false
   }
 }
+
+async function browseFile() {
+  browsing.value = true
+  browseError.value = ''
+  try {
+    const res = await api.browseFile()
+    if (res.data.path) {
+      form.value.path = res.data.path
+    }
+  } catch (e) {
+    const msg = e.response?.data?.detail
+    if (msg) browseError.value = msg
+  } finally {
+    browsing.value = false
+  }
+}
+
+async function browseFolder() {
+  browsing.value = true
+  browseError.value = ''
+  try {
+    const res = await api.browseFolder()
+    if (res.data.path) {
+      form.value.path = res.data.path
+    }
+  } catch (e) {
+    const msg = e.response?.data?.detail
+    if (msg) browseError.value = msg
+  } finally {
+    browsing.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -126,4 +172,17 @@ async function submitFolder() {
 }
 .submit:disabled { opacity: 0.6; cursor: not-allowed; }
 .result { font-size: 13px; color: #16a34a; }
+.path-row {
+  display: flex; gap: 6px;
+}
+.path-row input {
+  flex: 1;
+}
+.browse-btn {
+  padding: 7px 12px; background: #f5f5f5; border: 1px solid #ddd;
+  border-radius: 6px; cursor: pointer; font-size: 13px; white-space: nowrap;
+}
+.browse-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.browse-btn:hover:not(:disabled) { background: #e8e8e8; }
+.browse-error { font-size: 12px; color: #dc2626; }
 </style>
