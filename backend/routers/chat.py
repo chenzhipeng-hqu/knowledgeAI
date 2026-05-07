@@ -60,11 +60,8 @@ def make_chat_router(db: Database, embedder: Embedder, vectorstore: VectorStore,
 
         def generate():
             try:
-                stream = llm.chat_stream(messages)
-                for chunk in stream:
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        yield delta
+                for text in llm.chat_stream(messages):
+                    yield text
             except Exception as e:
                 yield f"\n[错误：{str(e)}]"
 
