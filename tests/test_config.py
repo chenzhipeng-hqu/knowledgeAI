@@ -1,4 +1,7 @@
 import pytest
+import configparser
+import tempfile
+import os
 from backend.config import Settings
 
 def test_settings_loads_llm_mode():
@@ -28,3 +31,21 @@ def test_settings_watcher_mode():
 def test_settings_watcher_interval():
     s = Settings("config.ini")
     assert s.watcher_interval == 60
+
+
+def test_api_type_default():
+    settings = Settings(config_path="nonexistent.ini")
+    assert settings.api_type == "auto"
+
+
+def test_api_type_reads_from_config():
+    cfg = configparser.ConfigParser()
+    cfg["llm"] = {"api_type": "anthropic"}
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".ini", delete=False) as f:
+        cfg.write(f)
+        path = f.name
+    try:
+        settings = Settings(config_path=path)
+        assert settings.api_type == "anthropic"
+    finally:
+        os.unlink(path)

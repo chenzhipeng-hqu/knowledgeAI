@@ -40,6 +40,10 @@ class Settings:
         return self._cfg.get("llm", "api_model", fallback="claude-sonnet-4-6")
 
     @property
+    def api_type(self) -> str:
+        return self._cfg.get("llm", "api_type", fallback="auto")
+
+    @property
     def vision_timeout(self) -> int:
         return self._cfg.getint("vision", "vision_timeout", fallback=10)
 
