@@ -20,9 +20,11 @@ def _open_file_dialog() -> str:
     root = tk.Tk()
     root.withdraw()
     root.wm_attributes("-topmost", True)
-    path = filedialog.askopenfilename(filetypes=SUPPORTED_FILETYPES)
-    root.destroy()
-    return path or ""
+    try:
+        path = filedialog.askopenfilename(filetypes=SUPPORTED_FILETYPES)
+        return path or ""
+    finally:
+        root.destroy()
 
 
 def _open_folder_dialog() -> str:
@@ -31,9 +33,11 @@ def _open_folder_dialog() -> str:
     root = tk.Tk()
     root.withdraw()
     root.wm_attributes("-topmost", True)
-    path = filedialog.askdirectory()
-    root.destroy()
-    return path or ""
+    try:
+        path = filedialog.askdirectory()
+        return path or ""
+    finally:
+        root.destroy()
 
 
 def make_browse_router() -> APIRouter:
