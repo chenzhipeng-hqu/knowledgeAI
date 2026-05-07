@@ -73,7 +73,7 @@ def _parse_excel(path: Path) -> str:
 
 def _parse_csv(path: Path) -> str:
     import pandas as pd
-    df = pd.read_csv(path, encoding="utf-8", errors="ignore")
+    df = pd.read_csv(path, encoding="utf-8", encoding_errors="ignore")
     return df.to_string(index=False)
 
 
