@@ -36,3 +36,25 @@ def test_delete_folder(client):
     folder_id = res.json()["id"]
     res = client.delete(f"/api/folders/{folder_id}")
     assert res.status_code == 200
+
+
+def test_no_duplicate_folders_when_create_app_called_multiple_times():
+    """Regression: calling create_app() multiple times must not accumulate routes,
+    which previously caused each POST to insert N rows instead of 1."""
+    import tempfile, os
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
+        db_path = f.name
+    try:
+        # Simulate what happens during testing: create_app is imported and called multiple times
+        app1 = create_app(db_path=db_path)
+        app2 = create_app(db_path=db_path)  # second call must not accumulate routes
+
+        with TestClient(app2) as c:
+            c.post("/api/folders", json={"name": "测试分类"})
+            res = c.get("/api/folders")
+
+        folders = res.json()
+        names = [f["name"] for f in folders]
+        assert names.count("测试分类") == 1, f"Expected 1 folder, got {len(names)}: {names}"
+    finally:
+        os.unlink(db_path)

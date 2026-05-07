@@ -2,8 +2,6 @@
 import asyncio
 from fastapi import APIRouter, HTTPException
 
-router = APIRouter(prefix="/api/browse", tags=["browse"])
-
 SUPPORTED_FILETYPES = [
     (
         "支持的文件",
@@ -41,6 +39,8 @@ def _open_folder_dialog() -> str:
 
 
 def make_browse_router() -> APIRouter:
+    router = APIRouter(prefix="/api/browse", tags=["browse"])
+
     @router.post("/file")
     async def browse_file():
         try:

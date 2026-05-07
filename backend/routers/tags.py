@@ -5,10 +5,8 @@ from backend.database import Database
 from backend.models import TagCreate, TagOut
 from typing import List
 
-router = APIRouter(prefix="/api/tags", tags=["tags"])
-
-
 def make_tags_router(db: Database) -> APIRouter:
+    router = APIRouter(prefix="/api/tags", tags=["tags"])
     @router.post("", response_model=TagOut)
     def create_tag(body: TagCreate):
         with db.connect() as conn:

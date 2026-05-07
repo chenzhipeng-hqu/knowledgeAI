@@ -5,9 +5,6 @@ from backend.database import Database
 from backend.models import FolderCreate, FolderOut
 from typing import List
 
-router = APIRouter(prefix="/api/folders", tags=["folders"])
-
-
 def get_folder_tree(db: Database) -> List[FolderOut]:
     with db.connect() as conn:
         rows = conn.execute("SELECT id, name, parent_id FROM folders").fetchall()
@@ -22,6 +19,7 @@ def get_folder_tree(db: Database) -> List[FolderOut]:
 
 
 def make_folders_router(db: Database) -> APIRouter:
+    router = APIRouter(prefix="/api/folders", tags=["folders"])
     @router.post("", response_model=FolderOut)
     def create_folder(body: FolderCreate):
         folder_id = str(uuid.uuid4())

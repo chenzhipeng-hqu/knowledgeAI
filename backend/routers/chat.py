@@ -7,10 +7,8 @@ from backend.services.vectorstore import VectorStore
 from backend.services.llm import LLMService
 from backend.models import ChatRequest, SearchResult
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
-
-
 def make_chat_router(db: Database, embedder: Embedder, vectorstore: VectorStore, llm: LLMService) -> APIRouter:
+    router = APIRouter(prefix="/api/chat", tags=["chat"])
     @router.post("/sources", response_model=List[SearchResult])
     def get_sources(body: ChatRequest):
         query_vec = embedder.embed(body.message)

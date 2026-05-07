@@ -3,8 +3,6 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from openai import OpenAI
 
-router = APIRouter(prefix="/api/llm", tags=["llm"])
-
 
 class LLMTestRequest(BaseModel):
     llm_mode: str
@@ -18,6 +16,8 @@ class LLMTestRequest(BaseModel):
 
 
 def make_llm_router() -> APIRouter:
+    router = APIRouter(prefix="/api/llm", tags=["llm"])
+
     @router.post("/test")
     async def test_llm(req: LLMTestRequest):
         try:

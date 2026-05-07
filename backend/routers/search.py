@@ -5,10 +5,8 @@ from backend.services.embedder import Embedder
 from backend.services.vectorstore import VectorStore
 from backend.models import SearchRequest, SearchResult
 
-router = APIRouter(prefix="/api/search", tags=["search"])
-
-
 def make_search_router(db: Database, embedder: Embedder, vectorstore: VectorStore) -> APIRouter:
+    router = APIRouter(prefix="/api/search", tags=["search"])
     @router.post("", response_model=List[SearchResult])
     def semantic_search(body: SearchRequest):
         query_vec = embedder.embed(body.query)

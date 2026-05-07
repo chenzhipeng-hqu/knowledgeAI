@@ -6,8 +6,6 @@ from backend.database import Database
 from backend.services.ingest import IngestService
 from backend.models import DocumentOut
 
-router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
-
 
 class PasteRequest(BaseModel):
     title: str
@@ -26,6 +24,8 @@ class PathRequest(BaseModel):
 
 
 def make_knowledge_router(db: Database, ingest: IngestService) -> APIRouter:
+    router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
+
     @router.post("/paste")
     def ingest_paste(body: PasteRequest):
         doc_id = ingest.ingest_text(body.title, body.content)

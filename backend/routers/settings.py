@@ -1,11 +1,8 @@
 # backend/routers/settings.py
 import configparser
-from pathlib import Path
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional
 
-router = APIRouter(prefix="/api/settings", tags=["settings"])
 CONFIG_PATH = "config.ini"
 
 
@@ -28,6 +25,8 @@ class SettingsPayload(BaseModel):
 
 
 def make_settings_router() -> APIRouter:
+    router = APIRouter(prefix="/api/settings", tags=["settings"])
+
     @router.get("")
     def get_settings():
         cfg = configparser.ConfigParser()
