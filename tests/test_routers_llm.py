@@ -26,6 +26,7 @@ PAYLOAD = {
     "api_base_url": "https://api.example.com",
     "api_key": "",
     "api_model": "test-model",
+    "api_type": "auto",
 }
 
 
@@ -115,3 +116,83 @@ def test_llm_test_api_key_redacted_in_error(client):
     assert data["ok"] is False
     assert "secret-key-12345" not in data["error"]
     assert "[REDACTED]" in data["error"]
+
+
+def test_llm_test_anthropic_success(client):
+    payload = {
+        **PAYLOAD,
+        "llm_mode": "api",
+        "api_base_url": "https://api.anthropic.com",
+        "api_key": "sk-ant-test",
+        "api_model": "claude-sonnet-4-6",
+        "api_type": "anthropic",
+    }
+    mock_response = MagicMock()
+    mock_response.content[0].text = "Hello!"
+    mock_client = MagicMock()
+    mock_client.messages.create.return_value = mock_response
+
+    with patch("backend.routers.llm.anthropic") as mock_ant:
+        mock_ant.Anthropic.return_value = mock_client
+        res = client.post("/api/llm/test", json=payload)
+
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert data["reply"] == "Hello!"
+    assert data["detected_type"] == "anthropic"
+
+
+def test_llm_test_anthropic_failure(client):
+    payload = {
+        **PAYLOAD,
+        "llm_mode": "api",
+        "api_type": "anthropic",
+        "api_key": "bad-key",
+    }
+    with patch("backend.routers.llm.anthropic") as mock_ant:
+        mock_ant.Anthropic.side_effect = Exception("Auth error")
+        res = client.post("/api/llm/test", json=payload)
+
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is False
+    assert "Auth error" in data["error"]
+
+
+def test_llm_test_auto_detects_anthropic_url(client):
+    payload = {
+        **PAYLOAD,
+        "llm_mode": "api",
+        "api_base_url": "https://api.anthropic.com/v1",
+        "api_type": "auto",
+    }
+    mock_response = MagicMock()
+    mock_response.content[0].text = "ok"
+    mock_client = MagicMock()
+    mock_client.messages.create.return_value = mock_response
+
+    with patch("backend.routers.llm.anthropic") as mock_ant:
+        mock_ant.Anthropic.return_value = mock_client
+        res = client.post("/api/llm/test", json=payload)
+
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert data["detected_type"] == "anthropic"
+
+
+def test_llm_test_auto_detects_openai_url(client):
+    payload = {**PAYLOAD, "llm_mode": "api", "api_type": "auto"}
+    mock_response = MagicMock()
+    mock_response.choices[0].message.content = "ok"
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = mock_response
+
+    with patch("backend.routers.llm.OpenAI", return_value=mock_client):
+        res = client.post("/api/llm/test", json=payload)
+
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert data["detected_type"] == "openai"

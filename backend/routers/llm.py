@@ -1,4 +1,5 @@
 # backend/routers/llm.py
+import anthropic
 from fastapi import APIRouter
 from pydantic import BaseModel
 from openai import OpenAI
@@ -13,6 +14,15 @@ class LLMTestRequest(BaseModel):
     api_base_url: str
     api_key: str
     api_model: str
+    api_type: str = "auto"
+
+
+def _resolve_api_type(req: LLMTestRequest) -> str:
+    if req.api_type != "auto":
+        return req.api_type
+    if "anthropic.com" in req.api_base_url:
+        return "anthropic"
+    return "openai"
 
 
 def make_llm_router() -> APIRouter:
@@ -27,32 +37,69 @@ def make_llm_router() -> APIRouter:
                     api_key="ollama",
                 )
                 model = req.ollama_model
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": "reply ok"}],
+                    max_tokens=5,
+                    timeout=10,
+                )
+                if not hasattr(response, "choices"):
+                    preview = str(response)[:120]
+                    raise ValueError(f"服务器返回了非 API 响应（可能是登录页或错误页）：{preview}")
+                reply = response.choices[0].message.content.strip()
+                return {"ok": True, "reply": reply, "detected_type": "openai"}
+
             elif req.llm_mode == "lmstudio":
                 client = OpenAI(
                     base_url=req.lmstudio_base_url,
                     api_key="lm-studio",
                 )
                 model = req.lmstudio_model
-            elif req.llm_mode == "api":
-                client = OpenAI(
-                    base_url=req.api_base_url,
-                    api_key=req.api_key,
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": "reply ok"}],
+                    max_tokens=5,
+                    timeout=10,
                 )
-                model = req.api_model
+                if not hasattr(response, "choices"):
+                    preview = str(response)[:120]
+                    raise ValueError(f"服务器返回了非 API 响应（可能是登录页或错误页）：{preview}")
+                reply = response.choices[0].message.content.strip()
+                return {"ok": True, "reply": reply, "detected_type": "openai"}
+
+            elif req.llm_mode == "api":
+                resolved = _resolve_api_type(req)
+                if resolved == "anthropic":
+                    client = anthropic.Anthropic(
+                        base_url=req.api_base_url,
+                        api_key=req.api_key,
+                    )
+                    response = client.messages.create(
+                        model=req.api_model,
+                        messages=[{"role": "user", "content": "reply ok"}],
+                        max_tokens=5,
+                    )
+                    reply = response.content[0].text.strip()
+                else:
+                    client = OpenAI(
+                        base_url=req.api_base_url,
+                        api_key=req.api_key,
+                    )
+                    response = client.chat.completions.create(
+                        model=req.api_model,
+                        messages=[{"role": "user", "content": "reply ok"}],
+                        max_tokens=5,
+                        timeout=10,
+                    )
+                    if not hasattr(response, "choices"):
+                        preview = str(response)[:120]
+                        raise ValueError(f"服务器返回了非 API 响应（可能是登录页或错误页）：{preview}")
+                    reply = response.choices[0].message.content.strip()
+                return {"ok": True, "reply": reply, "detected_type": resolved}
+
             else:
                 return {"ok": False, "error": f"unknown llm_mode: {req.llm_mode}"}
 
-            response = client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": "reply ok"}],
-                max_tokens=5,
-                timeout=10,
-            )
-            if not hasattr(response, "choices"):
-                preview = str(response)[:120]
-                raise ValueError(f"服务器返回了非 API 响应（可能是登录页或错误页）：{preview}")
-            reply = response.choices[0].message.content.strip()
-            return {"ok": True, "reply": reply}
         except Exception as e:
             error_msg = str(e)[:200]
             if req.api_key:
