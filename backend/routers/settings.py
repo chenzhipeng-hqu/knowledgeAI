@@ -15,6 +15,7 @@ class SettingsPayload(BaseModel):
     api_base_url: str = "https://api.anthropic.com"
     api_key: str = ""
     api_model: str = "claude-sonnet-4-6"
+    api_type: str = "auto"
     chunk_size: int = 512
     chunk_overlap: int = 64
     top_k: int = 5
@@ -40,6 +41,7 @@ def make_settings_router() -> APIRouter:
             "api_base_url": cfg.get("llm", "api_base_url", fallback="https://api.anthropic.com"),
             "api_key": cfg.get("llm", "api_key", fallback=""),
             "api_model": cfg.get("llm", "api_model", fallback="claude-sonnet-4-6"),
+            "api_type": cfg.get("llm", "api_type", fallback="auto"),
             "chunk_size": cfg.getint("embedding", "chunk_size", fallback=512),
             "chunk_overlap": cfg.getint("embedding", "chunk_overlap", fallback=64),
             "top_k": cfg.getint("search", "top_k", fallback=5),
@@ -64,6 +66,7 @@ def make_settings_router() -> APIRouter:
         cfg.set("llm", "api_base_url", body.api_base_url)
         cfg.set("llm", "api_key", body.api_key)
         cfg.set("llm", "api_model", body.api_model)
+        cfg.set("llm", "api_type", body.api_type)
 
         if not cfg.has_section("embedding"):
             cfg.add_section("embedding")
