@@ -124,7 +124,11 @@ async function submitPaste() {
     emit('close')
   } catch (e) {
     resetProgress()
-    errorMsg.value = e.response?.data?.detail || '添加失败，请检查后端日志'
+    if (!e.response) {
+      errorMsg.value = '无法连接后端，请确认后端已启动'
+    } else {
+      errorMsg.value = e.response?.data?.detail || '保存失败，请检查后端日志'
+    }
   } finally {
     loading.value = false
   }
@@ -144,7 +148,11 @@ async function submitFile() {
     emit('close')
   } catch (e) {
     resetProgress()
-    errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确或格式是否支持'
+    if (!e.response) {
+      errorMsg.value = '无法连接后端，请确认后端已启动'
+    } else {
+      errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确或格式是否支持'
+    }
   } finally {
     loading.value = false
   }
@@ -165,7 +173,11 @@ async function submitFolder() {
     setTimeout(() => { store.indexStatus = 'synced' }, 5000)
   } catch (e) {
     resetProgress()
-    errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确'
+    if (!e.response) {
+      errorMsg.value = '无法连接后端，请确认后端已启动'
+    } else {
+      errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确'
+    }
   } finally {
     loading.value = false
   }
