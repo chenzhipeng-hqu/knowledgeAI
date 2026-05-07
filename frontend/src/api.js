@@ -45,4 +45,7 @@ export const api = {
   // 文件浏览器
   browseFile: () => http.post('/browse/file'),
   browseFolder: () => http.post('/browse/folder'),
+
+  // LLM 连接测试
+  testLLM: (cfg) => http.post('/llm/test', cfg),
 }
