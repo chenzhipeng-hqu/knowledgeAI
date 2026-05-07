@@ -48,6 +48,9 @@ def make_llm_router() -> APIRouter:
                 max_tokens=5,
                 timeout=10,
             )
+            if not hasattr(response, "choices"):
+                preview = str(response)[:120]
+                raise ValueError(f"服务器返回了非 API 响应（可能是登录页或错误页）：{preview}")
             reply = response.choices[0].message.content.strip()
             return {"ok": True, "reply": reply}
         except Exception as e:
