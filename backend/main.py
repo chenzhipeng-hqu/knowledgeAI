@@ -21,6 +21,7 @@ from backend.routers.knowledge import make_knowledge_router
 from backend.routers.search import make_search_router
 from backend.routers.chat import make_chat_router
 from backend.routers.settings import make_settings_router
+from backend.routers.browse import make_browse_router
 
 
 def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.ini") -> FastAPI:
@@ -62,6 +63,7 @@ def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.in
     app.include_router(make_search_router(db, embedder, vectorstore))
     app.include_router(make_chat_router(db, embedder, vectorstore, llm))
     app.include_router(make_settings_router())
+    app.include_router(make_browse_router())
 
     frontend_dist = Path("frontend/dist")
     if frontend_dist.exists():

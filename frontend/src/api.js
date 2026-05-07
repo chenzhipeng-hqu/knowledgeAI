@@ -40,5 +40,9 @@ export const api = {
       body: JSON.stringify({ message, history, folder_id })
     })
     return res
-  }
+  },
+
+  // 文件浏览器
+  browseFile: () => http.post('/browse/file'),
+  browseFolder: () => http.post('/browse/folder'),
 }
