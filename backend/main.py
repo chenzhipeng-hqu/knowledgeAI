@@ -2,6 +2,7 @@
 import webbrowser
 import threading
 import uvicorn
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,15 +24,6 @@ from backend.routers.settings import make_settings_router
 
 
 def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.ini") -> FastAPI:
-    app = FastAPI(title="KnowledgeAI")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["http://localhost", "http://localhost:8000", "http://127.0.0.1:8000"],
-        allow_origin_regex=r"chrome-extension://.*",
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
     settings = Settings(config_path)
     db = Database(db_path)
     embedder = Embedder()
@@ -42,18 +34,27 @@ def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.in
     # Check vision support at startup
     llm.check_vision_support()
 
-    # File watcher
+    watcher = None
     if settings.watcher_mode == "auto":
         watcher = FileWatcher(ingest)
-        app.state.watcher = watcher
 
-        @app.on_event("startup")
-        def start_watcher():
-            app.state.watcher.start()
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if watcher:
+            watcher.start()
+        yield
+        if watcher:
+            watcher.stop()
 
-        @app.on_event("shutdown")
-        def stop_watcher():
-            app.state.watcher.stop()
+    app = FastAPI(title="KnowledgeAI", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost", "http://localhost:8000", "http://127.0.0.1:8000", "http://localhost:5173"],
+        allow_origin_regex=r"chrome-extension://.*",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     app.include_router(make_folders_router(db))
     app.include_router(make_tags_router(db))
