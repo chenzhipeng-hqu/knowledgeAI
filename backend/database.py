@@ -13,6 +13,7 @@ class Database:
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         # Enable sqlite_vec extension if available
         try:
             conn.enable_load_extension(True)
@@ -82,6 +83,3 @@ class Database:
                 "SELECT value FROM meta WHERE key = ?", (key,)
             ).fetchone()
             return row["value"] if row else None
-
-
-db = Database()
