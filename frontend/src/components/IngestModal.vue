@@ -11,6 +11,12 @@
         </button>
       </div>
 
+      <!-- 进度条 -->
+      <div v-if="loading" class="progress-wrap">
+        <div class="progress-bar" :style="{ width: progress + '%' }"></div>
+        <span class="progress-label">{{ progressLabel }}</span>
+      </div>
+
       <!-- 粘贴文字 -->
       <div v-if="tab === 'paste'" class="tab-content">
         <input v-model="form.title" placeholder="标题" />
@@ -75,18 +81,49 @@ const result = ref('')
 const errorMsg = ref('')
 const browsing = ref(false)
 const browseError = ref('')
+const progress = ref(0)
+const progressLabel = ref('')
+
+let progressTimer = null
+
+function startProgress(label) {
+  progress.value = 0
+  progressLabel.value = label
+  clearInterval(progressTimer)
+  // 匀速推进到 90%，每 200ms 增加约 1.5%
+  progressTimer = setInterval(() => {
+    if (progress.value < 90) {
+      progress.value = Math.min(90, progress.value + 1.5)
+    }
+  }, 200)
+}
+
+function finishProgress() {
+  clearInterval(progressTimer)
+  progress.value = 100
+  progressLabel.value = '完成'
+  setTimeout(() => { progress.value = 0 }, 600)
+}
+
+function resetProgress() {
+  clearInterval(progressTimer)
+  progress.value = 0
+}
 
 async function submitPaste() {
   if (!form.value.title || !form.value.content) return
   loading.value = true
   errorMsg.value = ''
+  startProgress('保存中…')
   try {
     await api.ingestPaste(form.value.title, form.value.content)
+    finishProgress()
     store.indexStatus = 'indexing'
     await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 3000)
     emit('close')
   } catch (e) {
+    resetProgress()
     errorMsg.value = e.response?.data?.detail || '添加失败，请检查后端日志'
   } finally {
     loading.value = false
@@ -97,13 +134,16 @@ async function submitFile() {
   if (!form.value.path) return
   loading.value = true
   errorMsg.value = ''
+  startProgress('索引中…')
   try {
     await api.ingestFilePath(form.value.path, form.value.title || null)
+    finishProgress()
     store.indexStatus = 'indexing'
     await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 3000)
     emit('close')
   } catch (e) {
+    resetProgress()
     errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确或格式是否支持'
   } finally {
     loading.value = false
@@ -115,13 +155,16 @@ async function submitFolder() {
   loading.value = true
   result.value = ''
   errorMsg.value = ''
+  startProgress('扫描中…')
   try {
     const res = await api.ingestFolderPath(form.value.path)
+    finishProgress()
     result.value = `已添加 ${res.data.count} 个文档`
     store.indexStatus = 'indexing'
     await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 5000)
   } catch (e) {
+    resetProgress()
     errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确'
   } finally {
     loading.value = false
@@ -177,6 +220,18 @@ async function browseFolder() {
   cursor: pointer; background: #f5f5f5; font-size: 13px;
 }
 .tabs button.active { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+.progress-wrap {
+  position: relative; height: 20px; background: #f0f0f0;
+  border-radius: 10px; margin-bottom: 14px; overflow: hidden;
+}
+.progress-bar {
+  height: 100%; background: #3b82f6;
+  border-radius: 10px; transition: width 0.2s ease;
+}
+.progress-label {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; font-size: 11px; color: #fff; font-weight: 500;
+}
 .tab-content { display: flex; flex-direction: column; gap: 10px; }
 .tab-content input, .tab-content textarea {
   padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px;
@@ -188,12 +243,8 @@ async function browseFolder() {
 }
 .submit:disabled { opacity: 0.6; cursor: not-allowed; }
 .result { font-size: 13px; color: #16a34a; }
-.path-row {
-  display: flex; gap: 6px;
-}
-.path-row input {
-  flex: 1;
-}
+.path-row { display: flex; gap: 6px; }
+.path-row input { flex: 1; }
 .browse-btn {
   padding: 7px 12px; background: #f5f5f5; border: 1px solid #ddd;
   border-radius: 6px; cursor: pointer; font-size: 13px; white-space: nowrap;
