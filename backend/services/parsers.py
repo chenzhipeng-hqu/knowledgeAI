@@ -1,6 +1,9 @@
 # backend/services/parsers.py
+import logging
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger("knowledgeai.parsers")
 
 
 def parse_file(file_path: str, llm_service=None) -> str:
@@ -8,6 +11,7 @@ def parse_file(file_path: str, llm_service=None) -> str:
     if not path.exists():
         return ""
     suffix = path.suffix.lower()
+    logger.info("解析文件: %s (格式: %s)", path.name, suffix)
     try:
         if suffix in (".txt", ".md"):
             return path.read_text(encoding="utf-8", errors="ignore")
@@ -26,8 +30,10 @@ def parse_file(file_path: str, llm_service=None) -> str:
         elif suffix in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff"):
             return _parse_image(path, llm_service)
         else:
+            logger.warning("不支持的文件格式: %s", suffix)
             return ""
-    except Exception:
+    except Exception as e:
+        logger.error("解析文件失败: %s 错误: %s", path.name, e)
         return ""
 
 
@@ -88,6 +94,7 @@ def _parse_html(path: Path) -> str:
 
 def _parse_image(path: Path, llm_service=None) -> str:
     if llm_service and llm_service.check_vision_support():
+        logger.info("使用视觉模型解析图片: %s", path.name)
         import base64
         try:
             data = path.read_bytes()
@@ -108,7 +115,8 @@ def _parse_image(path: Path, llm_service=None) -> str:
                 timeout=llm_service.settings.vision_timeout,
             )
             return response.choices[0].message.content.strip()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("视觉模型解析失败，回退到 OCR: %s", e)
+    logger.info("使用 OCR 解析图片: %s", path.name)
     from backend.services.ocr import extract_text_from_image
     return extract_text_from_image(str(path))
