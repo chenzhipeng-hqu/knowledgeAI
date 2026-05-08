@@ -46,6 +46,11 @@ export const api = {
   browseFile: () => http.post('/browse/file'),
   browseFolder: () => http.post('/browse/folder'),
 
+  // 文档推荐标签/分类（不写库）
+  suggestMeta: (doc_id) => http.post(`/knowledge/${doc_id}/suggest`),
+  // 批量写标签/分类
+  updateMeta: (doc_id, payload) => http.post(`/knowledge/${doc_id}/meta`, payload),
+
   // LLM 连接测试
   testLLM: (cfg) => http.post('/llm/test', cfg),
 }
