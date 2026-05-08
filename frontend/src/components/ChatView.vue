@@ -10,10 +10,11 @@
           </div>
           <div v-for="(msg, i) in store.chatHistory" :key="i"
             class="message" :class="msg.role">
-            <div class="bubble">{{ msg.content }}</div>
+            <div class="bubble" v-if="msg.role === 'user'">{{ msg.content }}</div>
+            <div class="bubble md" v-else v-html="renderMd(msg.content)"></div>
           </div>
           <div v-if="streaming" class="message assistant">
-            <div class="bubble streaming">{{ streamingText }}<span class="cursor">▌</span></div>
+            <div class="bubble md streaming" v-html="renderMd(streamingText) + '<span class=\'cursor\'>▌</span>'"></div>
           </div>
         </div>
 
@@ -48,8 +49,15 @@
 
 <script setup>
 import { ref, nextTick } from 'vue'
+import { marked } from 'marked'
 import { useStore } from '../store'
 import { api } from '../api'
+
+marked.setOptions({ breaks: true, gfm: true })
+
+function renderMd(text) {
+  return marked.parse(text || '')
+}
 
 const store = useStore()
 const input = ref('')
@@ -111,10 +119,34 @@ async function sendMessage() {
 .message.assistant { justify-content: flex-start; }
 .bubble {
   max-width: 75%; padding: 10px 14px; border-radius: 12px;
-  font-size: 14px; line-height: 1.6; white-space: pre-wrap;
+  font-size: 14px; line-height: 1.6;
 }
+.bubble:not(.md) { white-space: pre-wrap; }
 .message.user .bubble { background: #3b82f6; color: #fff; border-radius: 12px 12px 2px 12px; }
 .message.assistant .bubble { background: #f3f4f6; border-radius: 12px 12px 12px 2px; }
+/* markdown 样式 */
+.bubble.md :deep(p) { margin: 0 0 8px; }
+.bubble.md :deep(p:last-child) { margin-bottom: 0; }
+.bubble.md :deep(h1),.bubble.md :deep(h2),.bubble.md :deep(h3) { margin: 12px 0 6px; font-size: 15px; }
+.bubble.md :deep(ul),.bubble.md :deep(ol) { padding-left: 20px; margin: 6px 0; }
+.bubble.md :deep(li) { margin-bottom: 3px; }
+.bubble.md :deep(code) {
+  background: #e5e7eb; padding: 1px 5px; border-radius: 3px;
+  font-family: monospace; font-size: 13px;
+}
+.bubble.md :deep(pre) {
+  background: #1e293b; color: #e2e8f0; padding: 12px;
+  border-radius: 6px; overflow-x: auto; margin: 8px 0;
+}
+.bubble.md :deep(pre code) { background: none; padding: 0; color: inherit; }
+.bubble.md :deep(blockquote) {
+  border-left: 3px solid #3b82f6; margin: 8px 0;
+  padding-left: 10px; color: #555;
+}
+.bubble.md :deep(table) { border-collapse: collapse; width: 100%; margin: 8px 0; }
+.bubble.md :deep(th),.bubble.md :deep(td) { border: 1px solid #d1d5db; padding: 6px 10px; font-size: 13px; }
+.bubble.md :deep(th) { background: #f3f4f6; }
+.bubble.md :deep(strong) { font-weight: 600; }
 .cursor { animation: blink 0.7s infinite; }
 @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
 .input-area { padding: 12px; border-top: 1px solid #eee; }
