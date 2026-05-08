@@ -1,6 +1,9 @@
 import os
+import time
 import tempfile
+import pytest
 from pathlib import Path
+from fastapi.testclient import TestClient
 from backend.services.embedder import check_model_ready
 
 
@@ -27,12 +30,6 @@ def test_check_model_ready_complete():
         (model_dir / "tokenizer_config.json").write_text("{}")
         (model_dir / "model.safetensors").write_bytes(b"fake")
         assert check_model_ready(d) is True
-
-
-import pytest
-import tempfile
-import os
-from fastapi.testclient import TestClient
 
 
 def _make_client(model_ready: bool):
@@ -75,9 +72,24 @@ def test_model_download_starts():
 
 def test_model_download_already_running():
     # 两次 POST，第二次应返回 already_running
+    # Patch _do_download so it never completes (and never resets running=False)
+    import unittest.mock
+    import backend.routers.model as model_mod
+
+    # Reset global state before test
+    model_mod._update_state({
+        "running": False, "current_file": "", "downloaded_mb": 0.0,
+        "total_mb": 0.0, "percent": 0, "status": "idle", "error": None,
+    })
+
     client = _make_client(model_ready=False)
-    client.post("/api/model/download")
-    res = client.post("/api/model/download")
+    with unittest.mock.patch.object(model_mod, "_do_download", side_effect=lambda *a, **kw: time.sleep(10)):
+        client.post("/api/model/download")
+        res = client.post("/api/model/download")
+
     data = res.json()
-    if not data["started"]:
-        assert data["reason"] == "already_running"
+    assert data["started"] is False
+    assert data["reason"] == "already_running"
+
+    # Cleanup: reset state so other tests aren't affected
+    model_mod._update_state({"running": False, "status": "idle"})

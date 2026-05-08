@@ -30,18 +30,36 @@ def _update_state(patch: dict):
 def _do_download(model_dir: str):
     """在后台线程中执行模型下载。"""
     from huggingface_hub import snapshot_download
+    from tqdm import tqdm
 
-    _update_state({"status": "downloading", "running": True, "error": None})
+    _update_state({"status": "downloading", "running": True, "error": None, "percent": 0})
+
+    class _ProgressTqdm(tqdm):
+        def update(self, n=1):
+            super().update(n)
+            if self.total:
+                pct = int(self.n * 100 / self.total)
+                mb_done = self.n / 1024 / 1024
+                mb_total = self.total / 1024 / 1024
+                desc = self.desc or ""
+                _update_state({
+                    "current_file": desc,
+                    "downloaded_mb": round(mb_done, 1),
+                    "total_mb": round(mb_total, 1),
+                    "percent": pct,
+                })
+                print(f"\r  [{pct:3d}%] {desc}  {mb_done:.1f}/{mb_total:.1f} MB", end="", flush=True)
 
     try:
         snapshot_download(
             repo_id="BAAI/bge-m3",
             cache_dir=model_dir,
             ignore_patterns=["*.msgpack", "flax_model*", "tf_model*", "rust_model*"],
+            tqdm_class=_ProgressTqdm,
         )
+        print()
         _update_state({"status": "done", "running": False, "percent": 100})
         logger.info("模型下载完成，延迟 1 秒后以退出码 42 退出")
-        # 让 SSE 客户端有时间收到 done 事件
         time.sleep(1)
         os._exit(42)
 
@@ -50,7 +68,7 @@ def _do_download(model_dir: str):
         _update_state({"status": "error", "running": False, "error": str(e)})
 
 
-def make_model_router(model_ready: bool = False, model_dir: str = "data/models"):
+def make_model_router(model_ready: bool = False, model_dir: str = "data/models") -> APIRouter:
     """
     工厂函数。
     model_ready: 由 create_app 在启动时检测后传入。
@@ -73,6 +91,7 @@ def make_model_router(model_ready: bool = False, model_dir: str = "data/models")
         with _state_lock:
             if _download_state["running"]:
                 return {"started": False, "reason": "already_running"}
+            _download_state["running"] = True  # claim the slot atomically
         t = threading.Thread(target=_do_download, args=(model_dir,), daemon=True)
         t.start()
         return {"started": True}
