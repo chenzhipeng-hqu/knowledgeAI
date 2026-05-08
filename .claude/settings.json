@@ -6,7 +6,16 @@
       "Bash(npm create *)",
       "Bash(npm run *)",
       "Bash(npm ci)",
-      "Bash(cd * && * npm *)"
+      "Bash(cd * && * npm *)",
+      "Bash(git -C *)",
+      "Bash(git add *)",
+      "Bash(lsof -ti:8000)",
+      "Bash(xargs kill:*)",
+      "Bash(for f:*)",
+      "Bash(do echo:*)",
+      "Read(//home/chenzhipeng3472/mine/codes/python/PycharmProjects/knowledgeAI/tests/**)",
+      "Bash(done)",
+      "Read(//home/chenzhipeng3472/mine/codes/python/PycharmProjects/knowledgeAI/**)"
     ]
   }
 }
