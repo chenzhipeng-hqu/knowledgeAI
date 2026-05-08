@@ -61,7 +61,7 @@ function connectSSE() {
     const data = JSON.parse(e.data)
     if (data.status === 'downloading') {
       currentFile.value = data.file || ''
-      percent.value = data.percent || 0
+      percent.value = Math.round(data.percent || 0)
       downloadedMb.value = data.downloaded_mb || 0
       totalMb.value = data.total_mb || 0
     } else if (data.status === 'done') {
@@ -76,7 +76,7 @@ function connectSSE() {
   }
 
   eventSource.onerror = () => {
-    if (phase.value === 'downloading') {
+    if (phase.value === 'downloading' && eventSource.readyState === EventSource.CLOSED) {
       phase.value = 'error'
       errorMsg.value = 'SSE 连接断开'
       eventSource.close()
@@ -90,7 +90,12 @@ async function startDownload() {
   currentFile.value = ''
   errorMsg.value = ''
 
-  await fetch('/api/model/download', { method: 'POST' })
+  const res = await fetch('/api/model/download', { method: 'POST' })
+  if (!res.ok) {
+    phase.value = 'error'
+    errorMsg.value = `启动下载失败 (${res.status})`
+    return
+  }
   connectSSE()
 }
 
