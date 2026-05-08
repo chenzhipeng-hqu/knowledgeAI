@@ -86,3 +86,43 @@ def test_generate_tags_anthropic():
         tags = svc.generate_tags("some content")
 
     assert tags == ["tag1", "tag2", "tag3"]
+
+
+def test_generate_folders_openai():
+    s = _make_settings(api_type="openai")
+    mock_response = MagicMock()
+    mock_response.choices[0].message.content = "硬件文档, MCU 参考"
+    mock_openai = MagicMock()
+    mock_openai.return_value.chat.completions.create.return_value = mock_response
+
+    with patch("backend.services.llm.OpenAI", mock_openai):
+        svc = LLMService(s)
+        folders = svc.generate_folders("some content about MCU")
+
+    assert folders == ["硬件文档", "MCU 参考"]
+
+
+def test_generate_folders_anthropic():
+    s = _make_settings(api_type="anthropic")
+    mock_anthropic = MagicMock()
+    mock_response = MagicMock()
+    mock_response.content[0].text = "嵌入式, ARM"
+    mock_anthropic.Anthropic.return_value.messages.create.return_value = mock_response
+
+    with patch("backend.services.llm.anthropic", mock_anthropic):
+        svc = LLMService(s)
+        folders = svc.generate_folders("some content")
+
+    assert folders == ["嵌入式", "ARM"]
+
+
+def test_generate_folders_returns_empty_on_failure():
+    s = _make_settings(api_type="openai")
+    mock_openai = MagicMock()
+    mock_openai.return_value.chat.completions.create.side_effect = Exception("fail")
+
+    with patch("backend.services.llm.OpenAI", mock_openai):
+        svc = LLMService(s)
+        folders = svc.generate_folders("content")
+
+    assert folders == []

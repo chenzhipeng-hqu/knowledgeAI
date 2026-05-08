@@ -1,7 +1,10 @@
 import base64
+import logging
 import anthropic
 from openai import OpenAI
 from backend.config import Settings
+
+logger = logging.getLogger("knowledgeai.llm")
 
 _VISION_TEST_IMAGE = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
@@ -107,20 +110,34 @@ class LLMService:
                     timeout=self.settings.vision_timeout,
                 )
             self._vision_supported = True
-        except Exception:
+            logger.info("视觉模型可用: %s", self._get_model())
+        except Exception as e:
             self._vision_supported = False
+            logger.info("视觉模型不可用: %s", e)
         return self._vision_supported
 
-    def build_rag_prompt(self, question: str, context_chunks: list[str]) -> str:
-        context = "\n\n---\n\n".join(context_chunks)
-        return (
-            f"你是一个知识库助手，根据以下参考资料回答问题。\n"
-            f"如果参考资料中没有相关信息，请说明你不确定。\n\n"
-            f"参考资料：\n{context}\n\n"
-            f"问题：{question}"
+    def build_rag_prompt(self, question: str, context_chunks: list) -> str:
+        lq = chr(0x300A)  # 《
+        rq = chr(0x300B)  # 》
+        parts = []
+        for i, chunk in enumerate(context_chunks, 1):
+            if isinstance(chunk, dict):
+                parts.append("[{}] {}{}{}:\n{}".format(i, lq, chunk['title'], rq, chunk['content']))
+            else:
+                parts.append("[{}] {}".format(i, chunk))
+        context = "\n\n---\n\n".join(parts)
+        hint = "{}{}{}".format(lq, "文档名", rq)
+        prompt = (
+            "你是一个知识库助手，根据以下参考资料回答问题。\n"
+            "回答时请注明引用自哪篇文档（如根据" + hint + "）。\n"
+            "如果参考资料中没有相关信息，请说明你不确定。\n\n"
+            "参考资料：\n" + context + "\n\n"
+            "问题：" + question
         )
+        return prompt
 
     def chat_stream(self, messages: list[dict]):
+        logger.info("LLM 流式生成，消息数=%d，模型=%s", len(messages), self._get_model())
         if self._is_anthropic:
             system, msgs = _split_system(messages)
             with self.client.messages.stream(
@@ -143,6 +160,7 @@ class LLMService:
                     yield delta
 
     def generate_tags(self, content: str) -> list[str]:
+        logger.info("LLM 生成标签，内容长度=%d", len(content))
         try:
             if self._is_anthropic:
                 response = self.client.messages.create(
@@ -168,6 +186,33 @@ class LLMService:
                     max_tokens=100,
                 )
                 tags_str = response.choices[0].message.content.strip()
-            return [t.strip() for t in tags_str.split(",") if t.strip()]
+            tags = [t.strip() for t in tags_str.split(",") if t.strip()]
+            logger.info("生成标签: %s", tags)
+            return tags
+        except Exception as e:
+            logger.warning("标签生成失败: %s", e)
+            return []
+
+    def generate_folders(self, content: str) -> list[str]:
+        try:
+            prompt = (
+                f'为以下文档推荐1-3个分类名称（如"技术文档"、"MCU参考"），'
+                f"只返回分类名称列表，用逗号分隔，不要其他内容：\n\n{content[:2000]}"
+            )
+            if self._is_anthropic:
+                response = self.client.messages.create(
+                    model=self._get_model(),
+                    messages=[{"role": "user", "content": prompt}],
+                    max_tokens=100,
+                )
+                folders_str = response.content[0].text.strip()
+            else:
+                response = self.client.chat.completions.create(
+                    model=self._get_model(),
+                    messages=[{"role": "user", "content": prompt}],
+                    max_tokens=100,
+                )
+                folders_str = response.choices[0].message.content.strip()
+            return [f.strip() for f in folders_str.split(",") if f.strip()]
         except Exception:
             return []
