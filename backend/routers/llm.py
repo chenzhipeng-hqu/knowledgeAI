@@ -1,9 +1,12 @@
 # backend/routers/llm.py
+import logging
 import anthropic
 import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel
 from openai import OpenAI
+
+logger = logging.getLogger("knowledgeai.llm_router")
 
 
 class LLMTestRequest(BaseModel):
@@ -31,6 +34,7 @@ def make_llm_router() -> APIRouter:
 
     @router.post("/test")
     async def test_llm(req: LLMTestRequest):
+        logger.info("测试 LLM 连接: mode=%s", req.llm_mode)
         try:
             if req.llm_mode == "ollama":
                 client = OpenAI(
@@ -81,6 +85,7 @@ def make_llm_router() -> APIRouter:
                         json={
                             "model": req.api_model,
                             "max_tokens": 10,
+                            "stream": False,
                             "messages": [{"role": "user", "content": "reply ok"}],
                         },
                         timeout=15,
@@ -110,6 +115,14 @@ def make_llm_router() -> APIRouter:
 
         except Exception as e:
             error_msg = str(e)[:200]
+            logger.warning("LLM 连接测试失败: %s", error_msg)
+            # JSON 解析失败通常意味着服务器返回了空响应或非 JSON 内容（如服务未启动）
+            if "Expecting value" in error_msg or "JSONDecodeError" in error_msg:
+                error_msg = "服务器返回了无效响应，请确认服务已启动且地址正确"
+            elif "Connection refused" in error_msg or "ConnectError" in error_msg:
+                error_msg = "连接被拒绝，请确认服务已启动"
+            elif "timed out" in error_msg.lower() or "timeout" in error_msg.lower():
+                error_msg = "连接超时，请检查服务地址是否正确"
             if req.api_key:
                 error_msg = error_msg.replace(req.api_key, "[REDACTED]")
             return {"ok": False, "error": error_msg}
