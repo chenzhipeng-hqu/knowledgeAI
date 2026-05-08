@@ -36,6 +36,9 @@ export const useStore = defineStore('main', {
 
     selectFolder(id) {
       this.selectedFolderId = id
+      this.searchQuery = ''
+      this.searchResults = []
+      this.view = 'search'
       this.loadDocuments()
     },
 
