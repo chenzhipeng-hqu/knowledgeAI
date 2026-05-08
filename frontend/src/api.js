@@ -19,6 +19,11 @@ export const api = {
   ingestPaste: (title, content) => http.post('/knowledge/paste', { title, content }),
   ingestFilePath: (path, title = null) => http.post('/knowledge/file-path', { path, title }),
   ingestFolderPath: (path) => http.post('/knowledge/folder-path', { path }),
+  ingestUpload: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return http.post('/knowledge/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
   ingestWeb: (title, content) => http.post('/knowledge/web', { title, content }),
   deleteDocument: (id) => http.delete(`/knowledge/${id}`),
   addDocToFolder: (doc_id, folder_id) => http.post(`/knowledge/${doc_id}/folders/${folder_id}`),

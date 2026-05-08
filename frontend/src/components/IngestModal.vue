@@ -83,6 +83,23 @@
           </button>
         </div>
 
+        <!-- 上传文件 -->
+        <div v-if="tab === 'upload'" class="tab-content">
+          <label class="upload-area" :class="{ 'drag-over': dragging }"
+            @dragover.prevent="dragging = true"
+            @dragleave.prevent="dragging = false"
+            @drop.prevent="onDrop">
+            <input type="file" class="file-input" @change="onFileChange"
+              accept=".txt,.md,.pdf,.docx,.doc,.xlsx,.xls,.csv,.html,.htm,.jpg,.jpeg,.png,.webp,.bmp,.tiff" />
+            <span v-if="!uploadFile">📎 点击选择文件，或拖拽到此处<br /><small>支持 PDF、Word、Excel、图片、TXT 等</small></span>
+            <span v-else>📄 {{ uploadFile.name }}<br /><small>{{ (uploadFile.size / 1024).toFixed(1) }} KB — 点击更换</small></span>
+          </label>
+          <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
+          <button class="submit" @click="submitUpload" :disabled="phase === 'loading' || !uploadFile">
+            {{ phase === 'loading' ? '上传中…' + elapsed : '上传并入库' }}
+          </button>
+        </div>
+
         <!-- 本地文件路径 -->
         <div v-if="tab === 'file'" class="tab-content">
           <div class="path-row">
@@ -129,15 +146,55 @@ const store = useStore()
 const tab = ref('paste')
 const tabs = [
   { id: 'paste', label: '粘贴文字' },
+  { id: 'upload', label: '上传文件' },
   { id: 'file', label: '本地文件' },
   { id: 'folder', label: '文件夹' },
 ]
+const uploadFile = ref(null)
 const form = ref({ title: '', content: '', path: '' })
 const phase = ref('idle')   // 'idle' | 'loading' | 'confirming'
 const result = ref('')
 const errorMsg = ref('')
 const browsing = ref(false)
 const browseError = ref('')
+const dragging = ref(false)
+
+function onFileChange(e) {
+  uploadFile.value = e.target.files[0] || null
+  errorMsg.value = ''
+}
+
+function onDrop(e) {
+  dragging.value = false
+  const f = e.dataTransfer.files[0]
+  if (f) { uploadFile.value = f; errorMsg.value = '' }
+}
+
+async function submitUpload() {
+  if (!uploadFile.value) return
+  phase.value = 'loading'
+  errorMsg.value = ''
+  startTimer()
+  startProgress('上传中…')
+  try {
+    const res = await api.ingestUpload(uploadFile.value)
+    stopTimer()
+    finishProgress()
+    store.indexStatus = 'indexing'
+    await store.loadDocuments()
+    setTimeout(() => { store.indexStatus = 'synced' }, 3000)
+    await enterConfirming(res.data.id, uploadFile.value.name)
+  } catch (e) {
+    stopTimer()
+    resetProgress()
+    phase.value = 'idle'
+    if (!e.response) {
+      errorMsg.value = '无法连接后端，请确认后端已启动'
+    } else {
+      errorMsg.value = e.response?.data?.detail || '上传失败，请检查文件格式'
+    }
+  }
+}
 const elapsed = ref('')
 const progress = ref(0)
 const progressLabel = ref('')
@@ -423,6 +480,17 @@ async function browseFolder() {
 .browse-btn:hover:not(:disabled) { background: #e8e8e8; }
 .browse-error { font-size: 12px; color: #dc2626; }
 .error-msg { font-size: 12px; color: #dc2626; margin: 0; }
+.upload-area {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2px dashed #cbd5e1; border-radius: 10px; padding: 28px 16px;
+  cursor: pointer; text-align: center; font-size: 14px; color: #64748b;
+  transition: border-color 0.2s, background 0.2s; min-height: 100px;
+}
+.upload-area:hover, .upload-area.drag-over {
+  border-color: #3b82f6; background: #eff6ff; color: #1d4ed8;
+}
+.upload-area small { font-size: 11px; color: #94a3b8; margin-top: 4px; display: block; }
+.file-input { display: none; }
 
 /* 确认面板 */
 .confirm-panel { display: flex; flex-direction: column; gap: 14px; }
