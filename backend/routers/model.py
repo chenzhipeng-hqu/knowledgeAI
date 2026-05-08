@@ -16,10 +16,11 @@ _download_state: dict = {
     "downloaded_mb": 0.0,
     "total_mb": 0.0,
     "percent": 0,
-    "status": "idle",   # idle | downloading | done | error
+    "status": "idle",   # idle | downloading | done | error | cancelled
     "error": None,
 }
 _state_lock = threading.Lock()
+_cancel_event = threading.Event()
 
 
 def _update_state(patch: dict):
@@ -32,11 +33,14 @@ def _do_download(model_dir: str):
     from huggingface_hub import snapshot_download
     from tqdm import tqdm
 
+    _cancel_event.clear()
     _update_state({"status": "downloading", "running": True, "error": None, "percent": 0})
 
     class _ProgressTqdm(tqdm):
         def update(self, n=1):
             super().update(n)
+            if _cancel_event.is_set():
+                raise InterruptedError("用户取消下载")
             if self.total:
                 pct = int(self.n * 100 / self.total)
                 mb_done = self.n / 1024 / 1024
@@ -63,6 +67,9 @@ def _do_download(model_dir: str):
         time.sleep(1)
         os._exit(42)
 
+    except InterruptedError:
+        logger.info("模型下载已被用户取消")
+        _update_state({"status": "cancelled", "running": False})
     except Exception as e:
         logger.error("模型下载失败: %s", e)
         _update_state({"status": "error", "running": False, "error": str(e)})
@@ -99,6 +106,15 @@ def make_model_router(model_ready: bool = False, model_dir: str = "data/models")
         t.start()
         return {"started": True}
 
+    @router.post("/cancel")
+    def cancel_download():
+        with _state_lock:
+            running = _download_state["running"]
+        if not running:
+            return {"cancelled": False, "reason": "not_running"}
+        _cancel_event.set()
+        return {"cancelled": True}
+
     @router.get("/progress")
     def download_progress():
         def event_stream():
@@ -114,7 +130,7 @@ def make_model_router(model_ready: bool = False, model_dir: str = "data/models")
                     **({"message": state["error"]} if state["error"] else {}),
                 })
                 yield f"data: {payload}\n\n"
-                if state["status"] in ("done", "error"):
+                if state["status"] in ("done", "error", "cancelled"):
                     break
                 time.sleep(0.5)
 

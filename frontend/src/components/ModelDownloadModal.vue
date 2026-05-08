@@ -8,7 +8,10 @@
       <template v-if="phase === 'idle'">
         <p>首次使用需要下载约 1.1GB 的嵌入模型（BAAI/bge-m3），下载完成后应用将自动重启。</p>
         <p class="hint">请确保网络连接正常，下载过程中请勿关闭程序。</p>
-        <button class="btn-primary" @click="startDownload">开始下载</button>
+        <div class="btn-row">
+          <button class="btn-primary" @click="startDownload">开始下载</button>
+          <button class="btn-cancel" @click="dismiss">取消</button>
+        </div>
       </template>
 
       <!-- 下载中 -->
@@ -18,6 +21,9 @@
           <div class="progress-bar-fill" :style="{ width: percent + '%' }"></div>
         </div>
         <p class="progress-text">{{ percent }}%&nbsp;&nbsp;{{ downloadedMb }} / {{ totalMb }} MB</p>
+        <button class="btn-cancel" @click="cancelDownload" :disabled="cancelling">
+          {{ cancelling ? '取消中…' : '取消下载' }}
+        </button>
       </template>
 
       <!-- 完成 -->
@@ -41,6 +47,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 const props = defineProps({
   initialDownloading: { type: Boolean, default: false }
 })
+const emit = defineEmits(['dismiss'])
 
 const phase = ref('idle')       // idle | downloading | done | error
 const currentFile = ref('')
@@ -49,6 +56,7 @@ const downloadedMb = ref(0)
 const totalMb = ref(0)
 const errorMsg = ref('')
 const countdown = ref(3)
+const cancelling = ref(false)
 
 let eventSource = null
 let countdownTimer = null
@@ -68,6 +76,10 @@ function connectSSE() {
       phase.value = 'done'
       eventSource.close()
       startCountdown()
+    } else if (data.status === 'cancelled') {
+      phase.value = 'idle'
+      cancelling.value = false
+      eventSource.close()
     } else if (data.status === 'error') {
       phase.value = 'error'
       errorMsg.value = data.message || '未知错误'
@@ -114,6 +126,19 @@ function startCountdown() {
       window.location.reload()
     }
   }, 1000)
+}
+
+function dismiss() {
+  emit('dismiss')
+}
+
+async function cancelDownload() {
+  cancelling.value = true
+  try {
+    await fetch('/api/model/cancel', { method: 'POST' })
+  } catch {
+    cancelling.value = false
+  }
 }
 
 onMounted(() => {
@@ -165,4 +190,12 @@ p { color: #444; line-height: 1.6; }
   align-self: flex-start;
 }
 .btn-primary:hover { background: #2563eb; }
+.btn-cancel {
+  padding: 10px 20px; background: #fff; color: #555;
+  border: 1px solid #d1d5db; border-radius: 8px; cursor: pointer; font-size: 1rem;
+  align-self: flex-start;
+}
+.btn-cancel:hover:not(:disabled) { background: #f3f4f6; }
+.btn-cancel:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-row { display: flex; gap: 10px; align-items: center; }
 </style>

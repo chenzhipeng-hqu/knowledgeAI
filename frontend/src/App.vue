@@ -1,6 +1,6 @@
 <!-- frontend/src/App.vue -->
 <template>
-  <ModelDownloadModal v-if="modelStatus !== 'ready'" :initialDownloading="isDownloading" />
+  <ModelDownloadModal v-if="modelStatus !== 'ready'" :initialDownloading="isDownloading" @dismiss="modelStatus = 'ready'" />
   <div v-else class="app">
     <Sidebar />
     <div class="main">
