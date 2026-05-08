@@ -1,6 +1,7 @@
 <!-- frontend/src/App.vue -->
 <template>
-  <div class="app">
+  <ModelDownloadModal v-if="modelStatus !== 'ready'" :initialDownloading="isDownloading" />
+  <div v-else class="app">
     <Sidebar />
     <div class="main">
       <TopBar />
@@ -15,7 +16,7 @@
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useStore } from './store'
 import Sidebar from './components/Sidebar.vue'
 import TopBar from './components/TopBar.vue'
@@ -23,9 +24,31 @@ import SearchView from './components/SearchView.vue'
 import DocView from './components/DocView.vue'
 import ChatView from './components/ChatView.vue'
 import SettingsView from './components/SettingsView.vue'
+import ModelDownloadModal from './components/ModelDownloadModal.vue'
 
 const store = useStore()
-onMounted(() => store.loadFolders())
+const modelStatus = ref('checking')  // 'checking' | 'missing' | 'ready'
+const isDownloading = ref(false)
+
+onMounted(async () => {
+  try {
+    const res = await fetch('/api/model/status')
+    const data = await res.json()
+    if (data.ready) {
+      modelStatus.value = 'ready'
+      store.loadFolders()
+      store.loadDocuments()
+    } else {
+      isDownloading.value = data.downloading === true
+      modelStatus.value = 'missing'
+    }
+  } catch {
+    // Cannot connect to backend — optimistically enter normal UI (dev mode)
+    modelStatus.value = 'ready'
+    store.loadFolders()
+    store.loadDocuments()
+  }
+})
 </script>
 
 <style>
