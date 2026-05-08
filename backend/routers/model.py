@@ -88,6 +88,9 @@ def make_model_router(model_ready: bool = False, model_dir: str = "data/models")
 
     @router.post("/download")
     def start_download():
+        if model_ready:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=409, detail="Model is already installed")
         with _state_lock:
             if _download_state["running"]:
                 return {"started": False, "reason": "already_running"}

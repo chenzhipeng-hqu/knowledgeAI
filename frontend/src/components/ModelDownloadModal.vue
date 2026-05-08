@@ -90,10 +90,16 @@ async function startDownload() {
   currentFile.value = ''
   errorMsg.value = ''
 
-  const res = await fetch('/api/model/download', { method: 'POST' })
-  if (!res.ok) {
+  try {
+    const res = await fetch('/api/model/download', { method: 'POST' })
+    if (!res.ok) {
+      phase.value = 'error'
+      errorMsg.value = `启动下载失败 (${res.status})`
+      return
+    }
+  } catch (e) {
     phase.value = 'error'
-    errorMsg.value = `启动下载失败 (${res.status})`
+    errorMsg.value = '无法连接到服务器'
     return
   }
   connectSSE()

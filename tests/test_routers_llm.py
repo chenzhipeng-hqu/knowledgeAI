@@ -11,8 +11,7 @@ from backend.main import create_app
 def client():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         db_path = f.name
-    with patch("backend.services.embedder.check_model_ready", return_value=True):
-        app = create_app(db_path=db_path)
+    app = create_app(db_path=db_path)
     with TestClient(app) as c:
         yield c
     os.unlink(db_path)
