@@ -1,5 +1,8 @@
 import uuid as _uuid
-from fastapi import APIRouter, HTTPException
+import shutil
+import tempfile
+from pathlib import Path
+from fastapi import APIRouter, HTTPException, UploadFile, File
 from typing import List, Optional
 from pydantic import BaseModel
 from collections import defaultdict
@@ -55,6 +58,29 @@ def make_knowledge_router(db: Database, ingest: IngestService, llm: LLMService) 
             raise HTTPException(status_code=409, detail=str(e))
         if not doc_id:
             raise HTTPException(status_code=400, detail="File not found or unsupported format")
+        return {"id": doc_id}
+
+    @router.post("/upload")
+    def ingest_upload(file: UploadFile = File(...)):
+        filename = file.filename or "upload"
+        suffix = Path(filename).suffix.lower()
+        from backend.services.ingest import SUPPORTED_EXTENSIONS
+        if suffix not in SUPPORTED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持的文件格式 {suffix}，支持：{', '.join(sorted(SUPPORTED_EXTENSIONS))}"
+            )
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            shutil.copyfileobj(file.file, tmp)
+            tmp_path = tmp.name
+        try:
+            doc_id = ingest.ingest_file(tmp_path, file.filename)
+        except ValueError as e:
+            Path(tmp_path).unlink(missing_ok=True)
+            raise HTTPException(status_code=409, detail=str(e))
+        Path(tmp_path).unlink(missing_ok=True)
+        if not doc_id:
+            raise HTTPException(status_code=400, detail="文件解析结果为空，请确认文件内容是否可读")
         return {"id": doc_id}
 
     @router.post("/folder-path")
