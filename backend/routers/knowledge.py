@@ -1,10 +1,12 @@
+import uuid as _uuid
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 from pydantic import BaseModel
 from collections import defaultdict
 from backend.database import Database
 from backend.services.ingest import IngestService
-from backend.models import DocumentOut
+from backend.services.llm import LLMService
+from backend.models import DocumentOut, MetaUpdate
 
 
 class PasteRequest(BaseModel):
@@ -23,17 +25,34 @@ class PathRequest(BaseModel):
     title: Optional[str] = None
 
 
-def make_knowledge_router(db: Database, ingest: IngestService) -> APIRouter:
+def make_knowledge_router(db: Database, ingest: IngestService, llm: LLMService) -> APIRouter:
     router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
+
+    def llm_suggest(doc_id: str) -> tuple[list[str], list[str]]:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT content FROM chunks WHERE doc_id = ? ORDER BY rowid LIMIT 20",
+                (doc_id,)
+            ).fetchall()
+        content = " ".join(r["content"] for r in rows)[:3000]
+        tags = llm.generate_tags(content)
+        folders = llm.generate_folders(content)
+        return tags, folders
 
     @router.post("/paste")
     def ingest_paste(body: PasteRequest):
-        doc_id = ingest.ingest_text(body.title, body.content)
+        try:
+            doc_id = ingest.ingest_text(body.title, body.content)
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e))
         return {"id": doc_id}
 
     @router.post("/file-path")
     def ingest_file_path(body: PathRequest):
-        doc_id = ingest.ingest_file(body.path, body.title)
+        try:
+            doc_id = ingest.ingest_file(body.path, body.title)
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e))
         if not doc_id:
             raise HTTPException(status_code=400, detail="File not found or unsupported format")
         return {"id": doc_id}
@@ -126,6 +145,63 @@ def make_knowledge_router(db: Database, ingest: IngestService) -> APIRouter:
                 "DELETE FROM document_folders WHERE doc_id = ? AND folder_id = ?",
                 (doc_id, folder_id)
             )
+        return {"ok": True}
+
+    @router.post("/{doc_id}/suggest")
+    def suggest_meta(doc_id: str):
+        with db.connect() as conn:
+            row = conn.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+        try:
+            tags, folders = llm_suggest(doc_id)
+        except Exception:
+            tags, folders = [], []
+        return {"tags": tags, "folders": folders}
+
+    @router.post("/{doc_id}/meta")
+    def update_meta(doc_id: str, body: MetaUpdate):
+        with db.connect() as conn:
+            row = conn.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        with db.connect() as conn:
+            for name in body.add_tags:
+                existing = conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()
+                tag_id = existing["id"] if existing else str(_uuid.uuid4())
+                if not existing:
+                    conn.execute("INSERT INTO tags (id, name) VALUES (?, ?)", (tag_id, name))
+                conn.execute(
+                    "INSERT OR IGNORE INTO document_tags (doc_id, tag_id) VALUES (?, ?)",
+                    (doc_id, tag_id)
+                )
+            for name in body.remove_tags:
+                existing = conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()
+                if existing:
+                    conn.execute(
+                        "DELETE FROM document_tags WHERE doc_id = ? AND tag_id = ?",
+                        (doc_id, existing["id"])
+                    )
+            for name in body.add_folders:
+                existing = conn.execute("SELECT id FROM folders WHERE name = ?", (name,)).fetchone()
+                folder_id = existing["id"] if existing else str(_uuid.uuid4())
+                if not existing:
+                    conn.execute(
+                        "INSERT INTO folders (id, name, parent_id) VALUES (?, ?, NULL)",
+                        (folder_id, name)
+                    )
+                conn.execute(
+                    "INSERT OR IGNORE INTO document_folders (doc_id, folder_id) VALUES (?, ?)",
+                    (doc_id, folder_id)
+                )
+            for name in body.remove_folders:
+                existing = conn.execute("SELECT id FROM folders WHERE name = ?", (name,)).fetchone()
+                if existing:
+                    conn.execute(
+                        "DELETE FROM document_folders WHERE doc_id = ? AND folder_id = ?",
+                        (doc_id, existing["id"])
+                    )
         return {"ok": True}
 
     return router

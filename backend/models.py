@@ -64,3 +64,10 @@ class ChatRequest(BaseModel):
     message: str
     history: List[ChatMessage] = []
     folder_id: Optional[str] = None
+
+
+class MetaUpdate(BaseModel):
+    add_tags: List[str] = []
+    remove_tags: List[str] = []
+    add_folders: List[str] = []
+    remove_folders: List[str] = []

@@ -1,9 +1,17 @@
 # backend/main.py
+import logging
 import webbrowser
 import threading
 import uvicorn
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger("knowledgeai")
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
@@ -26,19 +34,25 @@ from backend.routers.llm import make_llm_router
 
 
 def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.ini") -> FastAPI:
+    logger.info("正在初始化应用，db=%s config=%s", db_path, config_path)
     settings = Settings(config_path)
+    logger.info("LLM 模式: %s", settings.llm_mode)
     db = Database(db_path)
+    logger.info("数据库已连接: %s", db_path)
     embedder = Embedder()
+    logger.info("Embedder 已加载")
     vectorstore = VectorStore(db)
     llm = LLMService(settings)
     ingest = IngestService(db=db, embedder=embedder, vectorstore=vectorstore, settings=settings, llm_service=llm)
 
     # Check vision support at startup
-    llm.check_vision_support()
+    vision = llm.check_vision_support()
+    logger.info("视觉模型支持: %s", vision)
 
     watcher = None
     if settings.watcher_mode == "auto":
         watcher = FileWatcher(ingest)
+        logger.info("文件监听已启用，间隔: %ss", settings.watcher_interval)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -60,7 +74,7 @@ def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.in
 
     app.include_router(make_folders_router(db))
     app.include_router(make_tags_router(db))
-    app.include_router(make_knowledge_router(db, ingest))
+    app.include_router(make_knowledge_router(db, ingest, llm))
     app.include_router(make_search_router(db, embedder, vectorstore))
     app.include_router(make_chat_router(db, embedder, vectorstore, llm))
     app.include_router(make_settings_router())
@@ -84,4 +98,4 @@ if __name__ == "__main__":
         webbrowser.open("http://localhost:8000")
 
     threading.Thread(target=open_browser, daemon=True).start()
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=False)
+    uvicorn.run(app, host="0.0.0.0", port=8000)

@@ -46,3 +46,109 @@ def test_add_document_to_folder(client):
     doc_id = doc_res.json()["id"]
     res = client.post(f"/api/knowledge/{doc_id}/folders/{folder_id}")
     assert res.status_code == 200
+
+
+def test_suggest_returns_tags_and_folders(client):
+    doc_res = client.post("/api/knowledge/paste", json={
+        "title": "MCU手册", "content": "GD32 ARM Cortex-M4 单片机参考手册"
+    })
+    doc_id = doc_res.json()["id"]
+
+    res = client.post(f"/api/knowledge/{doc_id}/suggest")
+
+    assert res.status_code == 200
+    data = res.json()
+    assert "tags" in data
+    assert "folders" in data
+
+
+def test_suggest_returns_404_for_missing_doc(client):
+    res = client.post("/api/knowledge/nonexistent-id/suggest")
+    assert res.status_code == 404
+
+
+def test_meta_add_tags(client):
+    doc_res = client.post("/api/knowledge/paste", json={
+        "title": "测试", "content": "内容"
+    })
+    doc_id = doc_res.json()["id"]
+
+    res = client.post(f"/api/knowledge/{doc_id}/meta", json={
+        "add_tags": ["python", "fastapi"],
+        "remove_tags": [],
+        "add_folders": [],
+        "remove_folders": [],
+    })
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+    docs = client.get("/api/knowledge").json()
+    doc = next(d for d in docs if d["id"] == doc_id)
+    assert "python" in doc["tags"]
+    assert "fastapi" in doc["tags"]
+
+
+def test_meta_remove_tags(client):
+    doc_res = client.post("/api/knowledge/paste", json={
+        "title": "测试2", "content": "内容"
+    })
+    doc_id = doc_res.json()["id"]
+    client.post(f"/api/knowledge/{doc_id}/meta", json={
+        "add_tags": ["删除测试"], "remove_tags": [], "add_folders": [], "remove_folders": [],
+    })
+
+    res = client.post(f"/api/knowledge/{doc_id}/meta", json={
+        "add_tags": [], "remove_tags": ["删除测试"], "add_folders": [], "remove_folders": [],
+    })
+    assert res.status_code == 200
+
+    docs = client.get("/api/knowledge").json()
+    doc = next(d for d in docs if d["id"] == doc_id)
+    assert "删除测试" not in doc["tags"]
+
+
+def test_meta_add_folders(client):
+    doc_res = client.post("/api/knowledge/paste", json={
+        "title": "分类测试", "content": "内容"
+    })
+    doc_id = doc_res.json()["id"]
+
+    res = client.post(f"/api/knowledge/{doc_id}/meta", json={
+        "add_tags": [], "remove_tags": [],
+        "add_folders": ["新建分类"],
+        "remove_folders": [],
+    })
+    assert res.status_code == 200
+
+    docs = client.get("/api/knowledge").json()
+    doc = next(d for d in docs if d["id"] == doc_id)
+    assert "新建分类" in doc["folders"]
+
+
+def test_meta_remove_folders(client):
+    doc_res = client.post("/api/knowledge/paste", json={
+        "title": "分类删除测试", "content": "内容"
+    })
+    doc_id = doc_res.json()["id"]
+    client.post(f"/api/knowledge/{doc_id}/meta", json={
+        "add_tags": [], "remove_tags": [],
+        "add_folders": ["待删除分类"],
+        "remove_folders": [],
+    })
+    res = client.post(f"/api/knowledge/{doc_id}/meta", json={
+        "add_tags": [], "remove_tags": [],
+        "add_folders": [],
+        "remove_folders": ["待删除分类"],
+    })
+    assert res.status_code == 200
+
+    docs = client.get("/api/knowledge").json()
+    doc = next(d for d in docs if d["id"] == doc_id)
+    assert "待删除分类" not in doc["folders"]
+
+
+def test_meta_returns_404_for_missing_doc(client):
+    res = client.post("/api/knowledge/nonexistent/meta", json={
+        "add_tags": ["x"], "remove_tags": [], "add_folders": [], "remove_folders": [],
+    })
+    assert res.status_code == 404
