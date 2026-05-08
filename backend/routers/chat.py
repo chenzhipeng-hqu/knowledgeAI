@@ -50,7 +50,14 @@ def make_chat_router(db: Database, embedder: Embedder, vectorstore: VectorStore,
                 ).fetchall()
             doc_ids = [r["doc_id"] for r in rows]
         chunks = vectorstore.search(query_vec, top_k=5, doc_ids=doc_ids)
-        context = [c["content"] for c in chunks]
+        context = []
+        for c in chunks:
+            with db.connect() as conn:
+                doc = conn.execute(
+                    "SELECT title FROM documents WHERE id = ?", (c["doc_id"],)
+                ).fetchone()
+            title = doc["title"] if doc else "未知文档"
+            context.append({"title": title, "content": c["content"]})
         system_prompt = llm.build_rag_prompt(body.message, context)
 
         messages = [{"role": "system", "content": system_prompt}]
