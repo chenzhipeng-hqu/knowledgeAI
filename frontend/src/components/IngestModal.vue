@@ -4,60 +4,117 @@
     <div class="modal">
       <h3>添加到知识库</h3>
 
-      <div class="tabs">
-        <button v-for="t in tabs" :key="t.id"
-          :class="{ active: tab === t.id }" @click="tab = t.id">
-          {{ t.label }}
-        </button>
-      </div>
+      <!-- 确认面板 -->
+      <div v-if="phase === 'confirming'" class="confirm-panel">
+        <p class="confirm-title">✅ 已入库：{{ confirmedTitle }}</p>
 
-      <!-- 进度条 -->
-      <div v-if="loading" class="progress-wrap">
-        <div class="progress-bar" :style="{ width: progress + '%' }"></div>
-        <span class="progress-label">{{ progressLabel }}</span>
-      </div>
+        <div class="suggest-cols">
+          <!-- 标签列 -->
+          <div class="suggest-col">
+            <div class="col-label">标签</div>
+            <div v-if="suggestLoading" class="spinner">加载推荐中…</div>
+            <div v-else>
+              <label v-for="tag in allTags" :key="tag" class="check-item">
+                <input type="checkbox" v-model="selectedTags" :value="tag" />
+                {{ tag }}
+              </label>
+              <p v-if="suggestError && allTags.length === 0" class="suggest-err">推荐失败，请手动输入</p>
+            </div>
+            <input
+              v-model="newTagInput"
+              placeholder="手动输入标签，Enter 追加"
+              @keydown.enter.prevent="addManualTag"
+              class="manual-input"
+            />
+          </div>
 
-      <!-- 粘贴文字 -->
-      <div v-if="tab === 'paste'" class="tab-content">
-        <input v-model="form.title" placeholder="标题" />
-        <textarea v-model="form.content" placeholder="粘贴文字内容…" rows="6" />
-        <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
-        <button class="submit" @click="submitPaste" :disabled="loading">
-          {{ loading ? '保存中…' : '保存' }}
-        </button>
-      </div>
+          <!-- 分类列 -->
+          <div class="suggest-col">
+            <div class="col-label">分类</div>
+            <div v-if="suggestLoading" class="spinner">加载推荐中…</div>
+            <div v-else>
+              <label v-for="folder in allFolders" :key="folder" class="check-item">
+                <input type="checkbox" v-model="selectedFolders" :value="folder" />
+                {{ folder }}
+              </label>
+              <p v-if="suggestError && allFolders.length === 0" class="suggest-err">推荐失败，请手动输入</p>
+            </div>
+            <input
+              v-model="newFolderInput"
+              placeholder="手动输入分类，Enter 追加"
+              @keydown.enter.prevent="addManualFolder"
+              class="manual-input"
+            />
+          </div>
+        </div>
 
-      <!-- 本地文件路径 -->
-      <div v-if="tab === 'file'" class="tab-content">
-        <div class="path-row">
-          <input v-model="form.path" placeholder="文件绝对路径，如 /home/user/doc.pdf" />
-          <button class="browse-btn" @click="browseFile" :disabled="browsing">
-            {{ browsing ? '选择中…' : '📂 浏览…' }}
+        <p v-if="metaError" class="error-msg">❌ {{ metaError }}</p>
+
+        <div class="confirm-actions">
+          <button class="skip-btn" @click="$emit('close')">跳过</button>
+          <button class="submit" @click="saveMeta" :disabled="metaSaving">
+            {{ metaSaving ? '保存中…' : '确认并保存' }}
           </button>
         </div>
-        <p v-if="browseError" class="browse-error">{{ browseError }}</p>
-        <input v-model="form.title" placeholder="标题（可选）" />
-        <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
-        <button class="submit" @click="submitFile" :disabled="loading">
-          {{ loading ? '索引中…' : '添加' }}
-        </button>
       </div>
 
-      <!-- 本地文件夹路径 -->
-      <div v-if="tab === 'folder'" class="tab-content">
-        <div class="path-row">
-          <input v-model="form.path" placeholder="文件夹绝对路径，如 /home/user/notes/" />
-          <button class="browse-btn" @click="browseFolder" :disabled="browsing">
-            {{ browsing ? '选择中…' : '📂 浏览…' }}
+      <!-- 正常填写面板 -->
+      <template v-else>
+        <div class="tabs">
+          <button v-for="t in tabs" :key="t.id"
+            :class="{ active: tab === t.id }" @click="tab = t.id">
+            {{ t.label }}
           </button>
         </div>
-        <p v-if="browseError" class="browse-error">{{ browseError }}</p>
-        <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
-        <button class="submit" @click="submitFolder" :disabled="loading">
-          {{ loading ? '扫描中…' : '添加文件夹' }}
-        </button>
-        <p v-if="result" class="result">{{ result }}</p>
-      </div>
+
+        <!-- 进度条 -->
+        <div v-if="phase === 'loading'" class="progress-wrap">
+          <div class="progress-bar" :style="{ width: progress + '%' }"></div>
+          <span class="progress-label">{{ progressLabel }}</span>
+        </div>
+
+        <!-- 粘贴文字 -->
+        <div v-if="tab === 'paste'" class="tab-content">
+          <input v-model="form.title" placeholder="标题" />
+          <textarea v-model="form.content" placeholder="粘贴文字内容…" rows="6" />
+          <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
+          <button class="submit" @click="submitPaste" :disabled="phase === 'loading'">
+            {{ phase === 'loading' ? '保存中…' + elapsed : '保存' }}
+          </button>
+        </div>
+
+        <!-- 本地文件路径 -->
+        <div v-if="tab === 'file'" class="tab-content">
+          <div class="path-row">
+            <input v-model="form.path" placeholder="文件绝对路径，如 /home/user/doc.pdf" />
+            <button class="browse-btn" @click="browseFile" :disabled="browsing">
+              {{ browsing ? '选择中…' : '📂 浏览…' }}
+            </button>
+          </div>
+          <p v-if="browseError" class="browse-error">{{ browseError }}</p>
+          <input v-model="form.title" placeholder="标题（可选）" />
+          <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
+          <button class="submit" @click="submitFile" :disabled="phase === 'loading'">
+            {{ phase === 'loading' ? '索引中…' + elapsed : '添加' }}
+          </button>
+        </div>
+
+        <!-- 本地文件夹路径 -->
+        <div v-if="tab === 'folder'" class="tab-content">
+          <div class="path-row">
+            <input v-model="form.path" placeholder="文件夹绝对路径，如 /home/user/notes/" />
+            <button class="browse-btn" @click="browseFolder" :disabled="browsing">
+              {{ browsing ? '选择中…' : '📂 浏览…' }}
+            </button>
+          </div>
+          <p v-if="browseError" class="browse-error">{{ browseError }}</p>
+          <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
+          <button class="submit" @click="submitFolder" :disabled="phase === 'loading'">
+            {{ phase === 'loading' ? '扫描中…' + elapsed : '添加文件夹' }}
+          </button>
+          <p v-if="result" class="result">{{ result }}</p>
+        </div>
+      </template>
     </div>
   </div>
 </template>
@@ -76,25 +133,61 @@ const tabs = [
   { id: 'folder', label: '文件夹' },
 ]
 const form = ref({ title: '', content: '', path: '' })
-const loading = ref(false)
+const phase = ref('idle')   // 'idle' | 'loading' | 'confirming'
 const result = ref('')
 const errorMsg = ref('')
 const browsing = ref(false)
 const browseError = ref('')
+const elapsed = ref('')
 const progress = ref(0)
 const progressLabel = ref('')
 
+// 确认面板状态
+const confirmedDocId = ref('')
+const confirmedTitle = ref('')
+const suggestLoading = ref(false)
+const suggestError = ref(false)
+const allTags = ref([])
+const allFolders = ref([])
+const selectedTags = ref([])
+const selectedFolders = ref([])
+const newTagInput = ref('')
+const newFolderInput = ref('')
+const metaError = ref('')
+const metaSaving = ref(false)
+
+let elapsedTimer = null
+let elapsedSeconds = 0
 let progressTimer = null
+
+function formatTime(s) {
+  const h = String(Math.floor(s / 3600)).padStart(2, '0')
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  const sec = String(s % 60).padStart(2, '0')
+  return `${h}:${m}:${sec}`
+}
+
+function startTimer() {
+  elapsedSeconds = 0
+  elapsed.value = formatTime(0)
+  clearInterval(elapsedTimer)
+  elapsedTimer = setInterval(() => {
+    elapsedSeconds++
+    elapsed.value = formatTime(elapsedSeconds)
+  }, 1000)
+}
+
+function stopTimer() {
+  clearInterval(elapsedTimer)
+  elapsed.value = ''
+}
 
 function startProgress(label) {
   progress.value = 0
   progressLabel.value = label
   clearInterval(progressTimer)
-  // 匀速推进到 90%，每 200ms 增加约 1.5%
   progressTimer = setInterval(() => {
-    if (progress.value < 90) {
-      progress.value = Math.min(90, progress.value + 1.5)
-    }
+    if (progress.value < 90) progress.value = Math.min(90, progress.value + 1.5)
   }, 200)
 }
 
@@ -110,68 +203,137 @@ function resetProgress() {
   progress.value = 0
 }
 
+async function enterConfirming(docId, title) {
+  confirmedDocId.value = docId
+  confirmedTitle.value = title
+  allTags.value = []
+  allFolders.value = []
+  selectedTags.value = []
+  selectedFolders.value = []
+  suggestError.value = false
+  metaError.value = ''
+  phase.value = 'confirming'
+  suggestLoading.value = true
+  try {
+    const res = await api.suggestMeta(docId)
+    allTags.value = res.data.tags
+    allFolders.value = res.data.folders
+    selectedTags.value = [...res.data.tags]
+    selectedFolders.value = [...res.data.folders]
+  } catch {
+    suggestError.value = true
+  } finally {
+    suggestLoading.value = false
+  }
+}
+
+function addManualTag() {
+  const t = newTagInput.value.trim()
+  if (t && !allTags.value.includes(t)) {
+    allTags.value.push(t)
+    selectedTags.value.push(t)
+  }
+  newTagInput.value = ''
+}
+
+function addManualFolder() {
+  const f = newFolderInput.value.trim()
+  if (f && !allFolders.value.includes(f)) {
+    allFolders.value.push(f)
+    selectedFolders.value.push(f)
+  }
+  newFolderInput.value = ''
+}
+
+async function saveMeta() {
+  metaSaving.value = true
+  metaError.value = ''
+  try {
+    await api.updateMeta(confirmedDocId.value, {
+      add_tags: selectedTags.value,
+      remove_tags: [],
+      add_folders: selectedFolders.value,
+      remove_folders: [],
+    })
+    await store.loadDocuments()
+    emit('close')
+  } catch (e) {
+    metaError.value = e.response?.data?.detail || '保存失败，请重试'
+  } finally {
+    metaSaving.value = false
+  }
+}
+
 async function submitPaste() {
   if (!form.value.title || !form.value.content) return
-  loading.value = true
+  phase.value = 'loading'
   errorMsg.value = ''
+  startTimer()
   startProgress('保存中…')
   try {
-    await api.ingestPaste(form.value.title, form.value.content)
+    const res = await api.ingestPaste(form.value.title, form.value.content)
+    stopTimer()
     finishProgress()
     store.indexStatus = 'indexing'
     await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 3000)
-    emit('close')
+    await enterConfirming(res.data.id, form.value.title)
   } catch (e) {
+    stopTimer()
     resetProgress()
+    phase.value = 'idle'
     if (!e.response) {
       errorMsg.value = '无法连接后端，请确认后端已启动'
     } else {
       errorMsg.value = e.response?.data?.detail || '保存失败，请检查后端日志'
     }
-  } finally {
-    loading.value = false
   }
 }
 
 async function submitFile() {
   if (!form.value.path) return
-  loading.value = true
+  phase.value = 'loading'
   errorMsg.value = ''
+  startTimer()
   startProgress('索引中…')
   try {
-    await api.ingestFilePath(form.value.path, form.value.title || null)
+    const res = await api.ingestFilePath(form.value.path, form.value.title || null)
+    stopTimer()
     finishProgress()
     store.indexStatus = 'indexing'
     await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 3000)
-    emit('close')
+    const title = form.value.title || form.value.path.split('/').pop()
+    await enterConfirming(res.data.id, title)
   } catch (e) {
+    stopTimer()
     resetProgress()
+    phase.value = 'idle'
     if (!e.response) {
       errorMsg.value = '无法连接后端，请确认后端已启动'
     } else {
       errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确或格式是否支持'
     }
-  } finally {
-    loading.value = false
   }
 }
 
 async function submitFolder() {
   if (!form.value.path) return
-  loading.value = true
+  phase.value = 'loading'
   result.value = ''
   errorMsg.value = ''
+  startTimer()
   startProgress('扫描中…')
   try {
     const res = await api.ingestFolderPath(form.value.path)
+    stopTimer()
     finishProgress()
     result.value = `已添加 ${res.data.count} 个文档`
     store.indexStatus = 'indexing'
     await store.loadDocuments()
     setTimeout(() => { store.indexStatus = 'synced' }, 5000)
   } catch (e) {
+    stopTimer()
     resetProgress()
     if (!e.response) {
       errorMsg.value = '无法连接后端，请确认后端已启动'
@@ -179,7 +341,7 @@ async function submitFolder() {
       errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确'
     }
   } finally {
-    loading.value = false
+    phase.value = 'idle'
   }
 }
 
@@ -188,9 +350,7 @@ async function browseFile() {
   browseError.value = ''
   try {
     const res = await api.browseFile()
-    if (res.data.path) {
-      form.value.path = res.data.path
-    }
+    if (res.data.path) form.value.path = res.data.path
   } catch (e) {
     const msg = e.response?.data?.detail
     if (msg) browseError.value = msg
@@ -204,9 +364,7 @@ async function browseFolder() {
   browseError.value = ''
   try {
     const res = await api.browseFolder()
-    if (res.data.path) {
-      form.value.path = res.data.path
-    }
+    if (res.data.path) form.value.path = res.data.path
   } catch (e) {
     const msg = e.response?.data?.detail
     if (msg) browseError.value = msg
@@ -223,7 +381,7 @@ async function browseFolder() {
 }
 .modal {
   background: #fff; border-radius: 12px; padding: 24px;
-  width: 480px; max-width: 90vw;
+  width: 520px; max-width: 90vw;
 }
 .modal h3 { margin-bottom: 16px; font-size: 16px; }
 .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
@@ -265,4 +423,27 @@ async function browseFolder() {
 .browse-btn:hover:not(:disabled) { background: #e8e8e8; }
 .browse-error { font-size: 12px; color: #dc2626; }
 .error-msg { font-size: 12px; color: #dc2626; margin: 0; }
+
+/* 确认面板 */
+.confirm-panel { display: flex; flex-direction: column; gap: 14px; }
+.confirm-title { font-size: 14px; font-weight: 500; color: #16a34a; margin: 0; }
+.suggest-cols { display: flex; gap: 16px; }
+.suggest-col { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.col-label { font-size: 12px; color: #888; font-weight: 500; }
+.check-item {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; cursor: pointer; padding: 2px 0;
+}
+.spinner { font-size: 12px; color: #888; }
+.suggest-err { font-size: 12px; color: #f59e0b; margin: 0; }
+.manual-input {
+  margin-top: 6px; padding: 5px 8px; border: 1px solid #ddd;
+  border-radius: 6px; font-size: 13px; width: 100%; box-sizing: border-box;
+}
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.skip-btn {
+  padding: 7px 16px; background: none; border: 1px solid #ddd;
+  border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.skip-btn:hover { background: #f5f5f5; }
 </style>
