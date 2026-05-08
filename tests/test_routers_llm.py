@@ -11,7 +11,8 @@ from backend.main import create_app
 def client():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         db_path = f.name
-    app = create_app(db_path=db_path)
+    with patch("backend.services.embedder.check_model_ready", return_value=True):
+        app = create_app(db_path=db_path)
     with TestClient(app) as c:
         yield c
     os.unlink(db_path)
@@ -52,7 +53,7 @@ def test_llm_test_failure(client):
     assert res.status_code == 200
     data = res.json()
     assert data["ok"] is False
-    assert "Connection refused" in data["error"]
+    assert "连接被拒绝" in data["error"]
 
 
 def test_llm_test_lmstudio_mode(client):
@@ -128,12 +129,11 @@ def test_llm_test_anthropic_success(client):
         "api_type": "anthropic",
     }
     mock_response = MagicMock()
-    mock_response.content[0].text = "Hello!"
-    mock_client = MagicMock()
-    mock_client.messages.create.return_value = mock_response
+    mock_response.status_code = 200
+    mock_response.json.return_value = {"content": [{"text": "Hello!"}]}
+    mock_response.raise_for_status = MagicMock()
 
-    with patch("backend.routers.llm.anthropic") as mock_ant:
-        mock_ant.Anthropic.return_value = mock_client
+    with patch("backend.routers.llm.httpx.post", return_value=mock_response):
         res = client.post("/api/llm/test", json=payload)
 
     assert res.status_code == 200
@@ -150,8 +150,7 @@ def test_llm_test_anthropic_failure(client):
         "api_type": "anthropic",
         "api_key": "bad-key",
     }
-    with patch("backend.routers.llm.anthropic") as mock_ant:
-        mock_ant.Anthropic.side_effect = Exception("Auth error")
+    with patch("backend.routers.llm.httpx.post", side_effect=Exception("Auth error")):
         res = client.post("/api/llm/test", json=payload)
 
     assert res.status_code == 200
@@ -168,12 +167,11 @@ def test_llm_test_auto_detects_anthropic_url(client):
         "api_type": "auto",
     }
     mock_response = MagicMock()
-    mock_response.content[0].text = "ok"
-    mock_client = MagicMock()
-    mock_client.messages.create.return_value = mock_response
+    mock_response.status_code = 200
+    mock_response.json.return_value = {"content": [{"text": "ok"}]}
+    mock_response.raise_for_status = MagicMock()
 
-    with patch("backend.routers.llm.anthropic") as mock_ant:
-        mock_ant.Anthropic.return_value = mock_client
+    with patch("backend.routers.llm.httpx.post", return_value=mock_response):
         res = client.post("/api/llm/test", json=payload)
 
     assert res.status_code == 200

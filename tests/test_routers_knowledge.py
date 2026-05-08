@@ -1,6 +1,7 @@
 import pytest
 import tempfile
 import os
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from backend.main import create_app
 
@@ -9,7 +10,8 @@ from backend.main import create_app
 def client():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         db_path = f.name
-    app = create_app(db_path=db_path)
+    with patch("backend.services.embedder.check_model_ready", return_value=True):
+        app = create_app(db_path=db_path)
     with TestClient(app) as c:
         yield c
     os.unlink(db_path)
