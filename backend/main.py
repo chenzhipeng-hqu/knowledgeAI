@@ -15,6 +15,7 @@ logger = logging.getLogger("knowledgeai")
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
+import os as _os
 
 from backend.config import Settings
 from backend.database import Database
@@ -33,24 +34,28 @@ from backend.routers.browse import make_browse_router
 from backend.routers.llm import make_llm_router
 
 
+def _add_cors(app: FastAPI) -> None:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost", "http://localhost:8000", "http://127.0.0.1:8000", "http://localhost:5173"],
+        allow_origin_regex=r"chrome-extension://.*",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
 def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.ini") -> FastAPI:
     from backend.services.embedder import check_model_ready
     from backend.routers.model import make_model_router
 
-    model_dir = "data/models"
+    model_dir = str(Path(__file__).parent.parent / "data" / "models")
     model_ok = check_model_ready(model_dir)
 
     if not model_ok:
         logger.warning("嵌入模型未就绪，进入 Phase-1（仅模型下载模式）")
         app = FastAPI(title="KnowledgeAI - 模型安装")
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["http://localhost", "http://localhost:8000", "http://127.0.0.1:8000", "http://localhost:5173"],
-            allow_origin_regex=r"chrome-extension://.*",
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        _add_cors(app)
         app.include_router(make_model_router(model_ready=False, model_dir=model_dir))
         frontend_dist = Path("frontend/dist")
         if frontend_dist.exists():
@@ -78,7 +83,7 @@ def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.in
         logger.info("文件监听已启用，间隔: %ss", settings.watcher_interval)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(_: FastAPI):
         if watcher:
             watcher.start()
         yield
@@ -86,14 +91,7 @@ def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.in
             watcher.stop()
 
     app = FastAPI(title="KnowledgeAI", lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["http://localhost", "http://localhost:8000", "http://127.0.0.1:8000", "http://localhost:5173"],
-        allow_origin_regex=r"chrome-extension://.*",
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    _add_cors(app)
 
     app.include_router(make_model_router(model_ready=True, model_dir=model_dir))
     app.include_router(make_folders_router(db))
@@ -112,7 +110,8 @@ def create_app(db_path: str = "data/knowledge.db", config_path: str = "config.in
     return app
 
 
-app = create_app()
+if _os.environ.get("KNOWLEDGEAI_CHILD") == "1" or __name__ != "__main__":
+    app = create_app()
 
 
 if __name__ == "__main__":
@@ -121,23 +120,28 @@ if __name__ == "__main__":
     import sys as _sys
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--child", action="store_true", help="作为子进程运行（由重启循环调用）")
+    parser.add_argument("--child", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
     args, _ = parser.parse_known_args()
 
     if args.child:
-        def open_browser():
-            import time
-            time.sleep(1.5)
-            webbrowser.open("http://localhost:8000")
+        if not args.no_browser:
+            def open_browser():
+                import time
+                time.sleep(1.5)
+                webbrowser.open("http://localhost:8000")
+            threading.Thread(target=open_browser, daemon=True).start()
 
-        threading.Thread(target=open_browser, daemon=True).start()
         uvicorn.run("backend.main:app", host="0.0.0.0", port=8000)
     else:
-        # 父进程模式：循环重启子进程
+        first_run = True
         while True:
+            extra = ["--child"] if first_run else ["--child", "--no-browser"]
             result = subprocess.run(
-                [_sys.executable, "-m", "backend.main", "--child"] + _sys.argv[1:],
+                [_sys.executable, "-m", "backend.main"] + extra + _sys.argv[1:],
+                env={**_os.environ, "KNOWLEDGEAI_CHILD": "1"},
             )
+            first_run = False
             if result.returncode != 42:
                 break
             logger.info("检测到退出码 42，重启子进程...")
