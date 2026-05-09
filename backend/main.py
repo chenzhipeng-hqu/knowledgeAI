@@ -125,6 +125,28 @@ if __name__ == "__main__":
     args, _ = parser.parse_known_args()
 
     if args.child:
+        # 确保端口未被占用，若有旧进程则终止
+        import signal as _signal
+        try:
+            import socket as _socket
+            s = _socket.socket()
+            s.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+            s.bind(("0.0.0.0", 8000))
+            s.close()
+        except OSError:
+            # 端口被占用，找到并终止占用进程
+            import subprocess as _sp
+            result = _sp.run(["lsof", "-ti:8000"], capture_output=True, text=True)
+            pids = result.stdout.strip().split()
+            for pid in pids:
+                try:
+                    _os.kill(int(pid), _signal.SIGTERM)
+                    logger.info("终止旧进程 PID=%s", pid)
+                except Exception:
+                    pass
+            import time as _time
+            _time.sleep(1)
+
         if not args.no_browser:
             def open_browser():
                 import time
@@ -134,14 +156,30 @@ if __name__ == "__main__":
 
         uvicorn.run(app, host="0.0.0.0", port=8000)
     else:
+        def _kill_child(proc: "subprocess.Popen[bytes]") -> None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
         first_run = True
+        child_proc = None
         while True:
             extra = ["--child"] if first_run else ["--child", "--no-browser"]
-            result = subprocess.run(
+            child_proc = subprocess.Popen(
                 [_sys.executable, "-m", "backend.main"] + extra + _sys.argv[1:],
                 env={**_os.environ, "KNOWLEDGEAI_CHILD": "1"},
             )
+            try:
+                returncode = child_proc.wait()
+            except KeyboardInterrupt:
+                _kill_child(child_proc)
+                break
             first_run = False
-            if result.returncode != 42:
+            if returncode != 42:
                 break
             logger.info("检测到退出码 42，重启子进程...")
