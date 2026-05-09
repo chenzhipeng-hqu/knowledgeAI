@@ -1,8 +1,11 @@
 <!-- frontend/src/components/IngestModal.vue -->
 <template>
-  <div class="modal-overlay" @click.self="phase === 'idle' && $emit('close')">
+  <div class="modal-overlay">
     <div class="modal">
-      <h3>添加到知识库</h3>
+      <div class="modal-header">
+        <h3>添加到知识库</h3>
+        <button class="close-btn" @click="$emit('close')" :disabled="phase === 'loading'">✕</button>
+      </div>
 
       <!-- 确认面板 -->
       <div v-if="phase === 'confirming'" class="confirm-panel">
@@ -440,7 +443,18 @@ async function browseFolder() {
   background: #fff; border-radius: 12px; padding: 24px;
   width: 520px; max-width: 90vw;
 }
-.modal h3 { margin-bottom: 16px; font-size: 16px; }
+.modal-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px;
+}
+.modal-header h3 { font-size: 16px; margin: 0; }
+.close-btn {
+  background: none; border: none; cursor: pointer;
+  font-size: 16px; color: #888; padding: 2px 6px; border-radius: 4px;
+  line-height: 1;
+}
+.close-btn:hover:not(:disabled) { background: #f0f0f0; color: #333; }
+.close-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
 .tabs button {
   padding: 6px 14px; border: 1px solid #ddd; border-radius: 20px;
