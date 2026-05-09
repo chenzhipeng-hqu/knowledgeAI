@@ -1,6 +1,6 @@
 <!-- frontend/src/components/IngestModal.vue -->
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
+  <div class="modal-overlay" @click.self="phase === 'idle' && $emit('close')">
     <div class="modal">
       <h3>添加到知识库</h3>
 
