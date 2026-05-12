@@ -239,3 +239,17 @@ def test_meta_returns_404_for_missing_doc(client):
         "add_tags": ["x"], "remove_tags": [], "add_folders": [], "remove_folders": [],
     })
     assert res.status_code == 404
+
+
+def test_ingest_folder_parallel_skip_empty_parse(tmp_path):
+    (tmp_path / "empty.txt").write_text("some content")
+    svc = _make_ingest_svc(tmp_path)
+
+    with patch("backend.services.ingest.parse_file", return_value="   "):
+        events = list(svc.ingest_folder_parallel(str(tmp_path)))
+
+    types = [e["type"] for e in events]
+    assert "skip" in types
+    skip_evt = next(e for e in events if e["type"] == "skip")
+    assert skip_evt["reason"] == "解析为空"
+    assert events[-1]["count"] == 0
