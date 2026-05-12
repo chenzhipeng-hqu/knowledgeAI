@@ -1,8 +1,10 @@
 import uuid as _uuid
 import shutil
 import tempfile
+import json
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
 from typing import List, Optional
 from pydantic import BaseModel
 from collections import defaultdict
@@ -26,6 +28,7 @@ class WebRequest(BaseModel):
 class PathRequest(BaseModel):
     path: str
     title: Optional[str] = None
+    recursive: bool = False
 
 
 def make_knowledge_router(db: Database, ingest: IngestService, llm: LLMService) -> APIRouter:
@@ -85,8 +88,19 @@ def make_knowledge_router(db: Database, ingest: IngestService, llm: LLMService) 
 
     @router.post("/folder-path")
     def ingest_folder_path(body: PathRequest):
-        doc_ids = ingest.ingest_folder(body.path)
+        doc_ids = ingest.ingest_folder(body.path, recursive=body.recursive)
         return {"count": len(doc_ids), "ids": doc_ids}
+
+    @router.post("/folder-path/stream")
+    def ingest_folder_stream(body: PathRequest):
+        """SSE 流式接口：并行解析 + 跨文件合并 embedding"""
+        import json as _json
+
+        def generate():
+            for evt in ingest.ingest_folder_parallel(body.path, recursive=body.recursive):
+                yield f"data: {_json.dumps(evt)}\n\n"
+
+        return StreamingResponse(generate(), media_type="text/event-stream")
 
     @router.post("/web")
     def ingest_web(body: WebRequest):

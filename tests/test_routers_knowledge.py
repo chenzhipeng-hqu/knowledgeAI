@@ -258,3 +258,29 @@ def test_ingest_folder_parallel_skip_empty_parse(tmp_path):
     skip_evt = next(e for e in events if e["type"] == "skip")
     assert skip_evt["reason"] == "解析为空"
     assert events[-1]["count"] == 0
+
+
+def test_folder_stream_endpoint(tmp_path, client):
+    """Stream endpoint yields scan, start, embedding, done, finish events as SSE."""
+    (tmp_path / "x.txt").write_text("content word " * 50)
+
+    with patch("backend.services.ingest.IngestService.ingest_folder_parallel") as mock_gen:
+        mock_gen.return_value = iter([
+            {"type": "scan", "total": 1, "path": str(tmp_path)},
+            {"type": "start", "file": "x.txt", "index": 1, "total": 1},
+            {"type": "embedding", "chunks": 3},
+            {"type": "done", "file": "x.txt", "index": 1, "total": 1, "doc_id": "abc"},
+            {"type": "finish", "count": 1, "skipped": 0, "total": 1},
+        ])
+        res = client.post(
+            "/api/knowledge/folder-path/stream",
+            json={"path": str(tmp_path), "recursive": False}
+        )
+
+    assert res.status_code == 200
+    assert "text/event-stream" in res.headers["content-type"]
+    lines = [l for l in res.text.splitlines() if l.startswith("data: ")]
+    import json
+    events = [json.loads(l[6:]) for l in lines]
+    types = [e["type"] for e in events]
+    assert types == ["scan", "start", "embedding", "done", "finish"]
