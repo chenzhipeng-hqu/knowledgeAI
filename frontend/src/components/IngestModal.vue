@@ -128,10 +128,38 @@
             </button>
           </div>
           <p v-if="browseError" class="browse-error">{{ browseError }}</p>
+          <label class="checkbox-row">
+            <input type="checkbox" v-model="recursive" />
+            扫描子文件夹
+          </label>
           <p v-if="errorMsg" class="error-msg">❌ {{ errorMsg }}</p>
           <button class="submit" @click="submitFolder" :disabled="phase === 'loading'">
             {{ phase === 'loading' ? '扫描中…' + elapsed : '添加文件夹' }}
           </button>
+
+          <!-- 处理日志框 -->
+          <div v-if="logEntries.length > 0 || folderScanTotal > 0" class="log-box" ref="logBoxRef">
+            <div class="log-header">
+              <span v-if="embeddingChunks > 0">
+                ⚙️ 正在向量化 {{ embeddingChunks }} 个块…
+              </span>
+              <span v-else-if="folderScanTotal > 0">
+                📁 共 {{ folderScanTotal }} 个文件 &nbsp;—&nbsp;
+                ✅ {{ logDoneCount }} 入库 &nbsp;
+                <span v-if="logSkipCount > 0">⚠️ {{ logSkipCount }} 跳过 &nbsp;</span>
+                <span v-if="logErrorCount > 0">❌ {{ logErrorCount }} 失败</span>
+              </span>
+              <span v-else>扫描中…</span>
+            </div>
+            <div class="log-entries">
+              <div v-for="(entry, i) in logEntries" :key="i" :class="['log-entry', 'log-' + entry.status]">
+                <span class="log-icon">{{ logIcon(entry.status) }}</span>
+                <span class="log-name" :title="entry.file">{{ entry.file }}</span>
+                <span class="log-status-text">{{ logStatusText(entry) }}</span>
+              </div>
+            </div>
+          </div>
+
           <p v-if="result" class="result">{{ result }}</p>
         </div>
       </template>
@@ -140,7 +168,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, nextTick, computed } from 'vue'
 import { api } from '../api'
 import { useStore } from '../store'
 
@@ -161,6 +189,41 @@ const errorMsg = ref('')
 const browsing = ref(false)
 const browseError = ref('')
 const dragging = ref(false)
+const recursive = ref(false)
+const embeddingChunks = ref(0)   // >0 means embedding phase is active
+
+// 文件夹 log 框
+const logEntries = ref([])       // [{file, status: 'processing'|'done'|'skip'|'error', reason, index, total}]
+const folderScanTotal = ref(0)
+const logBoxRef = ref(null)
+
+const logDoneCount = computed(() => logEntries.value.filter(e => e.status === 'done').length)
+const logSkipCount = computed(() => logEntries.value.filter(e => e.status === 'skip').length)
+const logErrorCount = computed(() => logEntries.value.filter(e => e.status === 'error').length)
+
+function logIcon(status) {
+  if (status === 'processing') return '⏳'
+  if (status === 'done') return '✅'
+  if (status === 'skip') return '⚠️'
+  if (status === 'error') return '❌'
+  return '•'
+}
+
+function logStatusText(entry) {
+  if (entry.status === 'processing') return `[${entry.index}/${entry.total}] 处理中…`
+  if (entry.status === 'done') return `[${entry.index}/${entry.total}] 已入库`
+  if (entry.status === 'skip') return `[${entry.index}/${entry.total}] 跳过（${entry.reason || '已存在'}）`
+  if (entry.status === 'error') return `[${entry.index}/${entry.total}] 失败（${entry.reason || ''}）`
+  return ''
+}
+
+async function scrollLogToBottom() {
+  await nextTick()
+  if (logBoxRef.value) {
+    const el = logBoxRef.value.querySelector('.log-entries')
+    if (el) el.scrollTop = el.scrollHeight
+  }
+}
 
 function onFileChange(e) {
   uploadFile.value = e.target.files[0] || null
@@ -382,25 +445,78 @@ async function submitFolder() {
   phase.value = 'loading'
   result.value = ''
   errorMsg.value = ''
+  logEntries.value = []
+  folderScanTotal.value = 0
   startTimer()
-  startProgress('扫描中…')
+
   try {
-    const res = await api.ingestFolderPath(form.value.path)
-    stopTimer()
-    finishProgress()
-    result.value = `已添加 ${res.data.count} 个文档`
-    store.indexStatus = 'indexing'
-    await store.loadDocuments()
-    setTimeout(() => { store.indexStatus = 'synced' }, 5000)
+    const response = await fetch('/api/knowledge/folder-path/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: form.value.path, recursive: recursive.value })
+    })
+    if (!response.ok || !response.body) {
+      const detail = (await response.json().catch(() => ({}))).detail
+      throw new Error(detail || `HTTP ${response.status}`)
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue
+        let evt
+        try { evt = JSON.parse(line.slice(6)) } catch { continue }
+
+        if (evt.type === 'scan') {
+          folderScanTotal.value = evt.total
+        } else if (evt.type === 'embedding') {
+          embeddingChunks.value = evt.chunks
+        } else if (evt.type === 'start') {
+          logEntries.value.push({ file: evt.file, status: 'processing', index: evt.index, total: evt.total })
+          await scrollLogToBottom()
+        } else if (evt.type === 'done') {
+          const entry = logEntries.value.find(e => e.file === evt.file && e.status === 'processing')
+          if (entry) { entry.status = 'done'; entry.index = evt.index; entry.total = evt.total }
+          await scrollLogToBottom()
+        } else if (evt.type === 'skip') {
+          const entry = logEntries.value.find(e => e.file === evt.file && e.status === 'processing')
+          if (entry) { entry.status = 'skip'; entry.reason = evt.reason; entry.index = evt.index; entry.total = evt.total }
+          else logEntries.value.push({ file: evt.file, status: 'skip', reason: evt.reason, index: evt.index, total: evt.total })
+          await scrollLogToBottom()
+        } else if (evt.type === 'error' && evt.file) {
+          const entry = logEntries.value.find(e => e.file === evt.file && e.status === 'processing')
+          if (entry) { entry.status = 'error'; entry.reason = evt.reason; entry.index = evt.index; entry.total = evt.total }
+          else logEntries.value.push({ file: evt.file, status: 'error', reason: evt.reason, index: evt.index, total: evt.total })
+          await scrollLogToBottom()
+        } else if (evt.type === 'error' && !evt.file) {
+          errorMsg.value = evt.reason || '添加失败'
+        } else if (evt.type === 'finish') {
+          embeddingChunks.value = 0
+          result.value = `已入库 ${evt.count} 个，跳过 ${evt.skipped} 个`
+          store.indexStatus = 'indexing'
+          await store.loadDocuments()
+          setTimeout(() => { store.indexStatus = 'synced' }, 5000)
+        }
+      }
+    }
   } catch (e) {
-    stopTimer()
-    resetProgress()
-    if (!e.response) {
-      errorMsg.value = '无法连接后端，请确认后端已启动'
+    if (!e.message?.includes('fetch')) {
+      errorMsg.value = e.message || '添加失败，请检查路径是否正确'
     } else {
-      errorMsg.value = e.response?.data?.detail || '添加失败，请检查路径是否正确'
+      errorMsg.value = '无法连接后端，请确认后端已启动'
     }
   } finally {
+    stopTimer()
+    embeddingChunks.value = 0
     phase.value = 'idle'
   }
 }
@@ -493,6 +609,10 @@ async function browseFolder() {
 .browse-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .browse-btn:hover:not(:disabled) { background: #e8e8e8; }
 .browse-error { font-size: 12px; color: #dc2626; }
+.checkbox-row {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; color: #555; cursor: pointer;
+}
 .error-msg { font-size: 12px; color: #dc2626; margin: 0; }
 .upload-area {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -528,4 +648,36 @@ async function browseFolder() {
   border-radius: 6px; cursor: pointer; font-size: 13px;
 }
 .skip-btn:hover { background: #f5f5f5; }
+
+/* 处理日志框 */
+.log-box {
+  border: 1px solid #e2e8f0; border-radius: 8px;
+  overflow: hidden; font-size: 12px;
+}
+.log-header {
+  padding: 6px 10px; background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0; color: #555; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.log-entries {
+  max-height: 200px; overflow-y: auto; padding: 4px 0;
+}
+.log-entry {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 3px 10px; line-height: 1.5;
+}
+.log-entry:hover { background: #f8fafc; }
+.log-icon { flex-shrink: 0; font-size: 12px; }
+.log-name {
+  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #334155; font-family: monospace;
+}
+.log-status-text { flex-shrink: 0; color: #94a3b8; font-size: 11px; }
+.log-done .log-name { color: #16a34a; }
+.log-done .log-status-text { color: #86efac; }
+.log-skip .log-name { color: #92400e; }
+.log-skip .log-status-text { color: #fcd34d; }
+.log-error .log-name { color: #dc2626; }
+.log-error .log-status-text { color: #fca5a5; }
+.log-processing .log-name { color: #2563eb; }
 </style>
