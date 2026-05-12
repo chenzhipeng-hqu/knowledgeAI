@@ -2,8 +2,9 @@
 import logging
 import uuid
 import hashlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import List, Optional
+from typing import Generator, List, Optional
 from backend.database import Database
 from backend.services.embedder import Embedder
 from backend.services.vectorstore import VectorStore
@@ -106,15 +107,16 @@ class IngestService:
             logger.error("文件索引失败: %s 错误: %s", path, e)
         return doc_id
 
-    def ingest_folder(self, path: str) -> List[str]:
+    def ingest_folder(self, path: str, recursive: bool = False) -> List[str]:
         folder = Path(path)
         if not folder.is_dir():
             logger.warning("文件夹不存在: %s", path)
             return []
-        logger.info("扫描文件夹: %s", path)
+        logger.info("扫描文件夹: %s (recursive=%s)", path, recursive)
         doc_ids = []
         skipped = 0
-        for fpath in folder.rglob("*"):
+        iterator = folder.rglob("*") if recursive else folder.glob("*")
+        for fpath in iterator:
             if fpath.is_file() and fpath.suffix.lower() in SUPPORTED_EXTENSIONS:
                 try:
                     doc_id = self.ingest_file(str(fpath))
@@ -125,6 +127,120 @@ class IngestService:
                     skipped += 1
         logger.info("文件夹扫描完成: %s，成功索引 %d 个，跳过重复 %d 个", path, len(doc_ids), skipped)
         return doc_ids
+
+    def ingest_folder_parallel(
+        self, path: str, recursive: bool = False, workers: int = 4
+    ) -> Generator[dict, None, None]:
+        """并行解析 + 跨文件合并 embedding 的文件夹入库。Yields SSE event dicts."""
+        folder = Path(path)
+        if not folder.is_dir():
+            yield {"type": "error", "reason": f"文件夹不存在: {path}"}
+            return
+
+        iterator = folder.rglob("*") if recursive else folder.glob("*")
+        files = sorted(
+            [f for f in iterator if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS]
+        )
+        total = len(files)
+        file_index = {fpath: i + 1 for i, fpath in enumerate(files)}
+
+        yield {"type": "scan", "total": total, "path": path}
+
+        if total == 0:
+            yield {"type": "finish", "count": 0, "skipped": 0, "total": 0}
+            return
+
+        # Phase 1: emit all start events, then parse in parallel
+        for i, fpath in enumerate(files):
+            yield {"type": "start", "file": fpath.name, "index": i + 1, "total": total}
+
+        def _parse_one(fpath: Path):
+            content = parse_file(str(fpath), self.llm_service)
+            return fpath, content
+
+        parse_results: dict[Path, tuple[str, str]] = {}  # fpath -> (content, file_hash)
+
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            future_to_fpath = {executor.submit(_parse_one, fpath): fpath for fpath in files}
+            for fut in as_completed(future_to_fpath):
+                fpath = future_to_fpath[fut]
+                idx = file_index[fpath]
+                try:
+                    _, content = fut.result()
+                    if not content.strip():
+                        yield {"type": "skip", "file": fpath.name, "index": idx,
+                               "total": total, "reason": "解析为空"}
+                    else:
+                        file_hash = hashlib.md5(content.encode()).hexdigest()
+                        parse_results[fpath] = (content, file_hash)
+                except Exception as e:
+                    yield {"type": "error", "file": fpath.name, "index": idx,
+                           "total": total, "reason": str(e)}
+
+        # Phase 2: serial DB check + INSERT documents
+        inserted_doc_ids: list[str] = []
+        doc_chunks: list[tuple[Path, str, list[str]]] = []  # (fpath, doc_id, chunks)
+        skipped = 0
+
+        for fpath, (content, file_hash) in parse_results.items():
+            idx = file_index[fpath]
+            doc_id = str(uuid.uuid4())
+            with self.db.connect() as conn:
+                existing = conn.execute(
+                    "SELECT id, title FROM documents WHERE source_path = ? OR file_hash = ?",
+                    (str(fpath), file_hash)
+                ).fetchone()
+                if existing:
+                    skipped += 1
+                    yield {"type": "skip", "file": fpath.name, "index": idx,
+                           "total": total, "reason": "已存在"}
+                    continue
+                conn.execute(
+                    "INSERT INTO documents (id, title, source_path, file_hash) VALUES (?, ?, ?, ?)",
+                    (doc_id, fpath.name, str(fpath), file_hash)
+                )
+            inserted_doc_ids.append(doc_id)
+            chunks = self._split_text(content, self.settings.chunk_size, self.settings.chunk_overlap)
+            doc_chunks.append((fpath, doc_id, chunks))
+
+        if not doc_chunks:
+            yield {"type": "finish", "count": 0, "skipped": skipped, "total": total}
+            return
+
+        # Phase 3: cross-file batch embedding
+        all_texts: list[str] = []
+        chunk_map: list[tuple[str, str]] = []  # (doc_id, chunk_text)
+        for _fpath, doc_id, chunks in doc_chunks:
+            for chunk in chunks:
+                all_texts.append(chunk)
+                chunk_map.append((doc_id, chunk))
+
+        yield {"type": "embedding", "chunks": len(all_texts)}
+
+        try:
+            embeddings = self.embedder.embed_batch(all_texts)
+        except Exception as e:
+            with self.db.connect() as conn:
+                for doc_id in inserted_doc_ids:
+                    conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            yield {"type": "error", "reason": f"向量化失败: {e}"}
+            return
+
+        # Phase 4: write chunks
+        for (doc_id, chunk_text), embedding in zip(chunk_map, embeddings):
+            chunk_id = str(uuid.uuid4())
+            try:
+                self.vectorstore.add_chunk(chunk_id, doc_id, chunk_text, embedding)
+            except Exception as e:
+                logger.error("写入 chunk 失败 doc_id=%s: %s", doc_id, e)
+
+        # Emit done events for successfully indexed files
+        for fpath, doc_id, _ in doc_chunks:
+            idx = file_index[fpath]
+            yield {"type": "done", "file": fpath.name, "index": idx,
+                   "total": total, "doc_id": doc_id}
+
+        yield {"type": "finish", "count": len(doc_chunks), "skipped": skipped, "total": total}
 
     def delete_document(self, doc_id: str):
         self.vectorstore.delete_chunks_by_doc(doc_id)

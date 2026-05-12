@@ -1,9 +1,95 @@
 import pytest
 import tempfile
 import os
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from backend.main import create_app
+from backend.services.ingest import IngestService
+from backend.database import Database
+from backend.services.vectorstore import VectorStore
+
+
+def _make_ingest_svc(tmp_path):
+    """Helper: IngestService with mocked embedder and real DB."""
+    db = Database(str(tmp_path / "k.db"))
+    vs = VectorStore(db)
+    embedder = MagicMock()
+    embedder.embed_batch.side_effect = lambda texts: [[0.1] * 10] * len(texts)
+    settings = MagicMock()
+    settings.chunk_size = 512
+    settings.chunk_overlap = 64
+    return IngestService(db=db, embedder=embedder, vectorstore=vs, settings=settings)
+
+
+def test_ingest_folder_parallel_basic(tmp_path):
+    (tmp_path / "a.txt").write_text("word " * 100)
+    (tmp_path / "b.txt").write_text("other " * 100)
+    svc = _make_ingest_svc(tmp_path)
+
+    events = list(svc.ingest_folder_parallel(str(tmp_path)))
+    types = [e["type"] for e in events]
+
+    assert events[0]["type"] == "scan"
+    assert events[0]["total"] == 2
+    assert types.count("start") == 2
+    assert types.count("done") == 2
+    assert "embedding" in types
+    assert types[-1] == "finish"
+    assert events[-1]["count"] == 2
+    assert events[-1]["skipped"] == 0
+
+
+def test_ingest_folder_parallel_skip_duplicate(tmp_path):
+    (tmp_path / "dup.txt").write_text("word " * 100)
+    svc = _make_ingest_svc(tmp_path)
+
+    # First ingest
+    list(svc.ingest_folder_parallel(str(tmp_path)))
+    # Second ingest of same folder
+    events = list(svc.ingest_folder_parallel(str(tmp_path)))
+    types = [e["type"] for e in events]
+
+    assert "skip" in types
+    skip_evt = next(e for e in events if e["type"] == "skip")
+    assert skip_evt["reason"] == "已存在"
+    assert events[-1]["skipped"] == 1
+    assert events[-1]["count"] == 0
+
+
+def test_ingest_folder_parallel_empty_dir(tmp_path):
+    svc = _make_ingest_svc(tmp_path)
+    events = list(svc.ingest_folder_parallel(str(tmp_path)))
+    assert events[0]["type"] == "scan"
+    assert events[0]["total"] == 0
+    assert events[-1]["type"] == "finish"
+    assert events[-1]["count"] == 0
+
+
+def test_ingest_folder_parallel_missing_dir(tmp_path):
+    svc = _make_ingest_svc(tmp_path)
+    events = list(svc.ingest_folder_parallel(str(tmp_path / "nonexistent")))
+    assert events[0]["type"] == "error"
+    assert "不存在" in events[0]["reason"]
+
+
+def test_ingest_folder_parallel_embed_failure_rollback(tmp_path):
+    (tmp_path / "c.txt").write_text("word " * 100)
+    db = Database(str(tmp_path / "k.db"))
+    vs = VectorStore(db)
+    embedder = MagicMock()
+    embedder.embed_batch.side_effect = RuntimeError("GPU OOM")
+    settings = MagicMock()
+    settings.chunk_size = 512
+    settings.chunk_overlap = 64
+    svc = IngestService(db=db, embedder=embedder, vectorstore=vs, settings=settings)
+
+    events = list(svc.ingest_folder_parallel(str(tmp_path)))
+    types = [e["type"] for e in events]
+    assert "error" in types
+    # Verify document was rolled back from DB
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id FROM documents").fetchall()
+    assert len(rows) == 0
 
 
 @pytest.fixture
