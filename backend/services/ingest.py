@@ -155,8 +155,7 @@ class IngestService:
             yield {"type": "start", "file": fpath.name, "index": i + 1, "total": total}
 
         def _parse_one(fpath: Path):
-            content = parse_file(str(fpath), self.llm_service)
-            return fpath, content
+            return parse_file(str(fpath), self.llm_service)
 
         parse_results: dict[Path, tuple[str, str]] = {}  # fpath -> (content, file_hash)
 
@@ -166,7 +165,7 @@ class IngestService:
                 fpath = future_to_fpath[fut]
                 idx = file_index[fpath]
                 try:
-                    _, content = fut.result()
+                    content = fut.result()
                     if not content.strip():
                         yield {"type": "skip", "file": fpath.name, "index": idx,
                                "total": total, "reason": "解析为空"}

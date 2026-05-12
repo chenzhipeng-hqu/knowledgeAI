@@ -38,6 +38,11 @@ def test_ingest_folder_parallel_basic(tmp_path):
     assert events[-1]["count"] == 2
     assert events[-1]["skipped"] == 0
 
+    # Verify documents are in the DB
+    with svc.db.connect() as conn:
+        rows = conn.execute("SELECT id FROM documents").fetchall()
+    assert len(rows) == 2
+
 
 def test_ingest_folder_parallel_skip_duplicate(tmp_path):
     (tmp_path / "dup.txt").write_text("word " * 100)
