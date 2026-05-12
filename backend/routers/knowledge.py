@@ -94,11 +94,9 @@ def make_knowledge_router(db: Database, ingest: IngestService, llm: LLMService) 
     @router.post("/folder-path/stream")
     def ingest_folder_stream(body: PathRequest):
         """SSE 流式接口：并行解析 + 跨文件合并 embedding"""
-        import json as _json
-
         def generate():
             for evt in ingest.ingest_folder_parallel(body.path, recursive=body.recursive):
-                yield f"data: {_json.dumps(evt)}\n\n"
+                yield f"data: {json.dumps(evt)}\n\n"
 
         return StreamingResponse(generate(), media_type="text/event-stream")
 
