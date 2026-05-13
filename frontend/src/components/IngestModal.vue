@@ -168,7 +168,7 @@
 </template>
 
 <script setup>
-import { ref, nextTick, computed } from 'vue'
+import { ref, nextTick, computed, onUnmounted } from 'vue'
 import { api } from '../api'
 import { useStore } from '../store'
 
@@ -288,6 +288,12 @@ let progressTimer = null
 let nowMsTimer = null
 const nowMs = ref(Date.now())
 
+onUnmounted(() => {
+  clearInterval(elapsedTimer)
+  clearInterval(nowMsTimer)
+  clearInterval(progressTimer)
+})
+
 function formatTime(s) {
   const h = String(Math.floor(s / 3600)).padStart(2, '0')
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
@@ -296,7 +302,7 @@ function formatTime(s) {
 }
 
 function fmtTimer(ms) {
-  const s = Math.floor(ms / 1000)
+  const s = Math.max(0, Math.floor(ms / 1000))
   const mm = String(Math.floor(s / 60)).padStart(2, '0')
   const ss = String(s % 60).padStart(2, '0')
   return `${mm}:${ss}`
@@ -460,6 +466,7 @@ async function submitFolder() {
   logEntries.value = []
   folderScanTotal.value = 0
   startTimer()
+  nowMs.value = Date.now()
   nowMsTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
 
   try {
