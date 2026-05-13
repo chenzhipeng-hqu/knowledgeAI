@@ -282,12 +282,21 @@ const metaSaving = ref(false)
 let elapsedTimer = null
 let elapsedSeconds = 0
 let progressTimer = null
+let nowMsTimer = null
+const nowMs = ref(Date.now())
 
 function formatTime(s) {
   const h = String(Math.floor(s / 3600)).padStart(2, '0')
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
   const sec = String(s % 60).padStart(2, '0')
   return `${h}:${m}:${sec}`
+}
+
+function fmtTimer(ms) {
+  const s = Math.floor(ms / 1000)
+  const mm = String(Math.floor(s / 60)).padStart(2, '0')
+  const ss = String(s % 60).padStart(2, '0')
+  return `${mm}:${ss}`
 }
 
 function startTimer() {
