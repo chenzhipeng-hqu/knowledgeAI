@@ -457,6 +457,7 @@ async function submitFolder() {
   logEntries.value = []
   folderScanTotal.value = 0
   startTimer()
+  nowMsTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
 
   try {
     const response = await fetch('/api/knowledge/folder-path/stream', {
@@ -525,6 +526,8 @@ async function submitFolder() {
     }
   } finally {
     stopTimer()
+    clearInterval(nowMsTimer)
+    nowMsTimer = null
     embeddingChunks.value = 0
     phase.value = 'idle'
   }
