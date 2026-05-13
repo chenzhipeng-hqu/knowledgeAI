@@ -491,20 +491,20 @@ async function submitFolder() {
         } else if (evt.type === 'embedding') {
           embeddingChunks.value = evt.chunks
         } else if (evt.type === 'start') {
-          logEntries.value.push({ file: evt.file, status: 'processing', index: evt.index, total: evt.total })
+          logEntries.value.push({ file: evt.file, status: 'processing', index: evt.index, total: evt.total, startMs: Date.now() })
           await scrollLogToBottom()
         } else if (evt.type === 'done') {
           const entry = logEntries.value.find(e => e.file === evt.file && e.status === 'processing')
-          if (entry) { entry.status = 'done'; entry.index = evt.index; entry.total = evt.total }
+          if (entry) { entry.status = 'done'; entry.index = evt.index; entry.total = evt.total; entry.endMs = Date.now() }
           await scrollLogToBottom()
         } else if (evt.type === 'skip') {
           const entry = logEntries.value.find(e => e.file === evt.file && e.status === 'processing')
-          if (entry) { entry.status = 'skip'; entry.reason = evt.reason; entry.index = evt.index; entry.total = evt.total }
+          if (entry) { entry.status = 'skip'; entry.reason = evt.reason; entry.index = evt.index; entry.total = evt.total; entry.endMs = Date.now() }
           else logEntries.value.push({ file: evt.file, status: 'skip', reason: evt.reason, index: evt.index, total: evt.total })
           await scrollLogToBottom()
         } else if (evt.type === 'error' && evt.file) {
           const entry = logEntries.value.find(e => e.file === evt.file && e.status === 'processing')
-          if (entry) { entry.status = 'error'; entry.reason = evt.reason; entry.index = evt.index; entry.total = evt.total }
+          if (entry) { entry.status = 'error'; entry.reason = evt.reason; entry.index = evt.index; entry.total = evt.total; entry.endMs = Date.now() }
           else logEntries.value.push({ file: evt.file, status: 'error', reason: evt.reason, index: evt.index, total: evt.total })
           await scrollLogToBottom()
         } else if (evt.type === 'error' && !evt.file) {
