@@ -210,10 +210,13 @@ function logIcon(status) {
 }
 
 function logStatusText(entry) {
-  if (entry.status === 'processing') return `[${entry.index}/${entry.total}] 处理中…`
-  if (entry.status === 'done') return `[${entry.index}/${entry.total}] 已入库`
-  if (entry.status === 'skip') return `[${entry.index}/${entry.total}] 跳过（${entry.reason || '已存在'}）`
-  if (entry.status === 'error') return `[${entry.index}/${entry.total}] 失败（${entry.reason || ''}）`
+  const timer = entry.startMs
+    ? '  ' + fmtTimer((entry.endMs ?? nowMs.value) - entry.startMs)
+    : ''
+  if (entry.status === 'processing') return `[${entry.index}/${entry.total}] 处理中…${timer}`
+  if (entry.status === 'done') return `[${entry.index}/${entry.total}] 已入库${timer}`
+  if (entry.status === 'skip') return `[${entry.index}/${entry.total}] 跳过（${entry.reason || '已存在'}）${timer}`
+  if (entry.status === 'error') return `[${entry.index}/${entry.total}] 失败（${entry.reason || ''}）${timer}`
   return ''
 }
 
